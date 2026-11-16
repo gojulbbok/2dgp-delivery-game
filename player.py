@@ -1,0 +1,63 @@
+from pico2d import draw_rectangle, load_image
+from sdl2 import SDL_KEYDOWN, SDL_KEYUP, SDLK_UP, SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT
+from city import WIDTH, HEIGHT, ASSETS, overlaps
+
+
+class Player:
+    def __init__(self, obstacles, blocks, cars=None):
+        self.x, self.y = 140, 115
+        self.size = 20
+        self.speed = 200
+        self.keys = set()
+        self.obstacles = obstacles
+        self.blocks = blocks
+        self.cars = cars if cars is not None else []
+        self.collision_time = 0
+        self.image = load_image(str(ASSETS / 'scooter_side.png'))
+        self.face_dir = 1
+
+    def bounds(self, x=None, y=None):
+        x = self.x if x is None else x
+        y = self.y if y is None else y
+        half = self.size / 2
+        return (x - half, y - half, x + half, y + half)
+
+    def handle_event(self, event):
+        if event.key not in (SDLK_UP, SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT):
+            return
+        if event.type == SDL_KEYDOWN:
+            self.keys.add(event.key)
+        elif event.type == SDL_KEYUP:
+            self.keys.discard(event.key)
+
+    def update(self, frame_time):
+        if self.collision_time > 0:
+            self.collision_time = max(0, self.collision_time - frame_time)
+            return
+        dx = int(SDLK_RIGHT in self.keys) - int(SDLK_LEFT in self.keys)
+        dy = int(SDLK_UP in self.keys) - int(SDLK_DOWN in self.keys)
+        if dx and dy:
+            dx *= 0.7071
+            dy *= 0.7071
+        if dx:
+            self.face_dir = 1 if dx > 0 else -1
+        half = self.size / 2
+        x = max(half, min(WIDTH - half, self.x + dx * self.speed * frame_time))
+        y = max(half, min(HEIGHT - half, self.y + dy * self.speed * frame_time))
+        hit_obstacle = any(overlaps(self.bounds(x, y), obstacle) for obstacle in self.obstacles)
+        hit_car = any(overlaps(self.bounds(x, y), car.bounds()) for car in self.cars)
+        if hit_obstacle or hit_car:
+            self.collision_time = 0.5
+            self.keys.clear()
+        else:
+            # 블록의 경계에서는 안으로 들어가지 않고 벽을 따라 움직일 수 있다.
+            if not any(overlaps(self.bounds(x, self.y), block) for block in self.blocks):
+                self.x = x
+            if not any(overlaps(self.bounds(self.x, y), block) for block in self.blocks):
+                self.y = y
+
+    def draw(self):
+        if self.collision_time:
+            draw_rectangle(*self.bounds(), 250, 90, 85, 255, filled=True)
+        flip = 'h' if self.face_dir < 0 else ''
+        self.image.composite_draw(0, flip, self.x, self.y, 32, 24)
