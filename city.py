@@ -72,11 +72,11 @@ class City:
                     elif not upper:
                         zone_bottom += 6
                     if not upper:
-                        zone_bottom += 3
+                        zone_bottom += 5
                     box = (x - width // 2, zone_bottom, x + width // 2, zone_bottom + height)
                     self.obstacle_draw_boxes.append(box)
                     # 오토바이는 스프라이트 가장자리를 스쳐도 멈추지 않는다.
-                    inset = 0 if upper else 2
+                    inset = 0 if upper else 3
                     x1, y1, x2, y2 = box
                     self.obstacles.append((x1 + inset, y1 + inset, x2 - inset, y2 - inset))
                     if parked:
