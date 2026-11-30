@@ -50,6 +50,7 @@ class City:
         self.tree = load_image(str(ASSETS / 'street_tree_v1.png'))
         SDL_SetTextureBlendMode(self.tree.texture, SDL_BLENDMODE_BLEND)
         self.obstacles = []
+        self.obstacle_draw_boxes = []
         self.work_zones = []
         self.parked_trucks = []
         curb_overlap = STREET_LANE_OFFSET - STREET_CAR_HEIGHT // 2
@@ -70,8 +71,14 @@ class City:
                         zone_bottom += -7 if upper else 7
                     elif not upper:
                         zone_bottom += 6
+                    if not upper:
+                        zone_bottom += 3
                     box = (x - width // 2, zone_bottom, x + width // 2, zone_bottom + height)
-                    self.obstacles.append(box)
+                    self.obstacle_draw_boxes.append(box)
+                    # 오토바이는 스프라이트 가장자리를 스쳐도 멈추지 않는다.
+                    inset = 0 if upper else 2
+                    x1, y1, x2, y2 = box
+                    self.obstacles.append((x1 + inset, y1 + inset, x2 - inset, y2 - inset))
                     if parked:
                         self.parked_trucks.append((box, 'h' if upper else ''))
                     else:
@@ -106,7 +113,7 @@ class City:
         # 장애물과 나란해지기 전에 조금씩 중앙선 쪽으로 비킨다.
         clearance = STREET_CAR_HEIGHT / 2 + 1
         shift = 0.0
-        for left, bottom, right, top in self.obstacles:
+        for left, bottom, right, top in self.obstacle_draw_boxes:
             if not bottom - clearance < lane < top + clearance:
                 continue
             needed = top + clearance - lane if direction > 0 else lane - (bottom - clearance)
@@ -208,7 +215,7 @@ class City:
                 for stripe in (center - 2, center + 1):
                     box = ((low, stripe, high, stripe + 1) if horizontal
                            else (stripe, low, stripe + 1, high))
-                    if not any(overlaps(box, obstacle) for obstacle in self.obstacles):
+                    if not any(overlaps(box, obstacle) for obstacle in self.obstacle_draw_boxes):
                         rectangle(box, paint)
 
     def draw_work_zone(self, box):
