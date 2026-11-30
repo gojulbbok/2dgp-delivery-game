@@ -6,8 +6,9 @@ from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE,
                   SDL_RenderSetLogicalSize, SDL_GetError)
 import pico2d.pico2d as pico
 import game_world
-from city import City, Building, WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET, ROADSIDE_GAP, overlaps
+from city import City, Building, WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET, ROADSIDE_GAP, AVENUE_LEFTS, AVENUE_WIDTH, overlaps
 from player import Player
+from pedestrian import Pedestrian
 from traffic import Car, TurningCar, POLICE
 import random
 
@@ -72,6 +73,25 @@ def main():
     game_world.add_object(player, 1)
     for car in cars:
         game_world.add_object(car, 1)
+    # 교차로마다 보행자 한 명을 두고 서로 다른 횡단 방향을 배정한다.
+    for row, bottom in enumerate(city.street_bottoms):
+        top = bottom + STREET_HEIGHT
+        for col, left in enumerate(AVENUE_LEFTS):
+            right = left + AVENUE_WIDTH
+            horizontal = (row + col) % 2 == 0
+            direction = 1 if (row + col * 2) % 3 else -1
+            model = (row + col // 2) % 2
+            offset = 4 + (row * 3 + col * 5) % 14
+            if horizontal:
+                lane, start, end = bottom - 8, left - 30, right + 30
+                crossing = (left - 8, right + 8)
+            else:
+                lane, start, end = right + 8, bottom - 30, top + 30
+                crossing = (bottom - 8, top + 8)
+            pedestrian = Pedestrian(city, horizontal, lane, start, end, crossing,
+                                    model, direction, offset)
+            game_world.add_object(pedestrian, 1)
+
     # 건물 폭을 기준으로 배치하고 건물 사이 간격을 일정하게 유지한다.
     building_types = (('brick', 70, 129), ('apartment', 96, 145),
                       ('store', 98, 125), ('cafe', 76, 135),

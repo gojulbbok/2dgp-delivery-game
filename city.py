@@ -99,6 +99,10 @@ class City:
         avenue, street, _, _ = self.signal_phases[self.signal_phase]
         return street if horizontal else avenue
 
+    def pedestrian_can_enter(self, horizontal, crossing_time):
+        remaining = self.signal_phases[self.signal_phase][3] - self.signal_elapsed
+        return self.signal_color(horizontal) == 'green' and remaining >= crossing_time
+
     def turn_allowed(self, horizontal, turn):
         return self.signal_phases[self.signal_phase][2] == (horizontal, turn)
 
@@ -167,15 +171,20 @@ class City:
             rectangle((left, bottom, right, bottom + 3), (202, 194, 177, 255))
             rectangle((left, top - 3, right, top), (113, 109, 100, 255))
 
-        # 횡단보도와 같은 교차로 좌표에서 네 모서리의 신호를 배치한다.
-        for left in AVENUE_LEFTS:
-            for bottom in self.street_bottoms:
+        # 보행자가 이용하는 횡단보도 양끝의 보행 신호를 맞춘다.
+        for col, left in enumerate(AVENUE_LEFTS):
+            for row, bottom in enumerate(self.street_bottoms):
                 right = left + AVENUE_WIDTH
                 top = bottom + STREET_HEIGHT
-                self.draw_signal(left - 6, bottom - 8, 1, horizontal=False)
-                self.draw_signal(right + 6, top + 8, -1, horizontal=False)
-                self.draw_signal(left - 6, top + 8, -1, horizontal=True)
-                self.draw_signal(right + 6, bottom - 8, 1, horizontal=True)
+                horizontal_walk = (row + col) % 2 == 0
+                self.draw_signal(left - 6, bottom - 8, 1, horizontal=False,
+                                 pedestrian_horizontal=horizontal_walk)
+                self.draw_signal(right + 6, top + 8, -1, horizontal=False,
+                                 pedestrian_horizontal=False)
+                self.draw_signal(left - 6, top + 8, -1, horizontal=True,
+                                 pedestrian_horizontal=True)
+                self.draw_signal(right + 6, bottom - 8, 1, horizontal=True,
+                                 pedestrian_horizontal=horizontal_walk)
 
         # 차량이 멈추는 위치를 진행 방향별로 표시한다.
         stop_paint = (183, 181, 171, 255)
@@ -239,7 +248,7 @@ class City:
             rectangle((x + dx, y + dy + 1, x + dx + 1, y + dy + 2),
                       (255, 231, 190, 255))
 
-    def draw_signal(self, x, y, toward_road, horizontal):
+    def draw_signal(self, x, y, toward_road, horizontal, pedestrian_horizontal):
         dark = (34, 37, 38, 255)
         rectangle((x - 3, y, x + 4, y + 3), dark)
         rectangle((x - 1, y + 2, x + 2, y + 37), (73, 79, 78, 255))
@@ -248,7 +257,7 @@ class City:
         # 차량 흐름과 나란히 건널 때에만 보행 신호를 표시한다.
         signal = self.signal_color(horizontal)
         rectangle((x - 4, y + 12, x + 5, y + 24), dark)
-        if signal == 'green':
+        if self.signal_color(pedestrian_horizontal) == 'green':
             white = (246, 241, 218, 255)
             for dx, dy in ((0, 21), (0, 19), (0, 18), (-1, 18),
                            (1, 19), (-1, 17), (-2, 16), (1, 16)):
