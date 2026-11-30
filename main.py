@@ -6,7 +6,7 @@ from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE,
                   SDL_RenderSetLogicalSize, SDL_GetError)
 import pico2d.pico2d as pico
 import game_world
-from city import City, Building, WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET, ROADSIDE_GAP, BUILDING_FRONT_OFFSET
+from city import City, Building, WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET, ROADSIDE_GAP, BUILDING_FRONT_OFFSET, BLOCK_STEP, LONG_BLOCK_SPANS
 from player import Player
 from hud import draw_game_hud
 from road_rules import RoadRules
@@ -97,8 +97,8 @@ def main():
     building_types = (('brick', 70, 129), ('apartment', 96, 145),
                       ('store', 98, 125), ('cafe', 76, 135),
                       ('tall_brick', 76, 150), ('green_store', 98, 137),
-                      ('brownstone', 55, 145), ('diner', 110, 81),
-                      ('warehouse', 68, 150))
+                      ('brownstone', 55, 145), ('warehouse', 68, 150))
+    diner = ('diner', 110, 81)
     edge_buildings = (('tall_brick', 76, 150), ('warehouse', 68, 150),
                       ('brownstone', 55, 145), ('apartment', 76, 145))
     for block_index, (left, bottom, right, top) in enumerate(city.blocks):
@@ -119,7 +119,13 @@ def main():
                 groups = [(start, start + row_width, (inner, outer))]
         else:
             selected = [building_types[(block_index * 2 + i) % len(building_types)]
-                        for i in range(4)]
+                        for i in range(5)]
+            # 화면 위에서부터 1열이다. 식당은 지정한 긴 블록의 바깥쪽 끝에만 둔다.
+            row_from_top = 1 + (HEIGHT - top) // BLOCK_STEP
+            if row_from_top == 1 and (left, right) == LONG_BLOCK_SPANS[0]:
+                selected[0] = diner
+            elif 2 <= row_from_top <= 4 and (left, right) == LONG_BLOCK_SPANS[-1]:
+                selected[-1] = diner
             # 같은 건물도 블록과 위치에 따라 폭이 조금씩 다르다.
             width_factors = (0.92, 1.06, 0.97, 1.08, 0.95)
             selected = [(kind, round(width * width_factors[(block_index + i * 2) % 5]), height)
@@ -128,8 +134,11 @@ def main():
             if top < HEIGHT:
                 # 도로변 장애물 앞의 공간은 건물 사이로 비워 둔다.
                 center = (left + right) // 2
-                groups = [(left + 15, center - ROADSIDE_GAP // 2, selected[:2]),
-                          (center + ROADSIDE_GAP // 2, right - 15, selected[2:])]
+                split = min((2, 3), key=lambda index: max(
+                    sum(width for _, width, _ in selected[:index]),
+                    sum(width for _, width, _ in selected[index:])))
+                groups = [(left + 15, center - ROADSIDE_GAP // 2, selected[:split]),
+                          (center + ROADSIDE_GAP // 2, right - 15, selected[split:])]
 
         placements = []
         for start, end, buildings in groups:
