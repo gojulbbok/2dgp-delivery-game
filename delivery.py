@@ -1,3 +1,4 @@
+from math import sin, tau
 from random import choice, sample
 
 from pico2d import draw_rectangle
@@ -8,6 +9,7 @@ from markers import YELLOW_ARROW, draw_arrow
 class Deliveries:
     def __init__(self, city, buildings, rider_size, count=5):
         self.total = count
+        self.marker_time = 0.0
         by_street = {bottom: [] for bottom in city.street_bottoms}
         half = rider_size / 2
         for building in buildings:
@@ -36,10 +38,17 @@ class Deliveries:
     def completed(self):
         return self.total - len(self.remaining)
 
-    def update(self, rider_bounds):
+    def update(self, rider_bounds, frame_time):
+        self.marker_time = (self.marker_time + frame_time) % 1.4
         self.remaining[:] = [box for box in self.remaining if not overlaps(rider_bounds, box)]
 
     def draw(self):
+        pulse = (1 + sin(tau * self.marker_time / 1.4)) / 2
         for left, bottom, right, top in self.remaining:
-            draw_rectangle(left, bottom, right, top, 255, 219, 109, 255)
-            draw_arrow((left + right) / 2, top + 3, 0.9, YELLOW_ARROW)
+            draw_rectangle(left, bottom, right, top, 255, 194, 52,
+                           round(45 + 45 * pulse), filled=True)
+            # 밝은 이중 테두리로 도로와 목적지 경계를 구분한다.
+            draw_rectangle(left - 1, bottom - 1, right + 1, top + 1, 39, 29, 20, 255)
+            draw_rectangle(left, bottom, right, top, 255, 229, 119, 255)
+            draw_rectangle(left + 1, bottom + 1, right - 1, top - 1, 219, 161, 42, 255)
+            draw_arrow((left + right) / 2, top + 4 + round(5 * pulse), 1.15, YELLOW_ARROW)

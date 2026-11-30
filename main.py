@@ -135,7 +135,7 @@ def main():
         frame_time = min(current_time - previous_time, 0.05)
         previous_time = current_time
         game_world.update(frame_time)
-        deliveries.update(player.bounds())
+        deliveries.update(player.bounds(), frame_time)
         clear_canvas()
         game_world.render()
         for pedestrian in pedestrians:
