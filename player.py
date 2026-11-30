@@ -4,7 +4,7 @@ from city import WIDTH, HEIGHT, ASSETS, overlaps
 
 
 class Player:
-    visual_scale = 1.1
+    visual_scale = 0.99
     collision_duration = 0.5
     frame_duration = {'idle': 0.24, 'drive': 0.09, 'impact': collision_duration / 3}
 
@@ -153,7 +153,7 @@ class Player:
         margin = round((max(silhouette) + 0.5) * scale)
         x = max(margin, min(WIDTH - margin, round(self.x)))
         y = round(self.y)
-        gap_above = 25
+        gap_above = round(23 * scale)
         above = y + gap_above + marker_height <= HEIGHT
         bottom = y + gap_above if above else y - 18 - marker_height
         outline = (15, 25, 38, 255)
