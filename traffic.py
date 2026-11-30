@@ -32,6 +32,7 @@ class Car:
     def set_heading(self, horizontal, direction):
         self.horizontal = horizontal
         self.direction = direction
+        self.lane = self.y if horizontal else self.x
         self.width, self.height = (30, STREET_CAR_HEIGHT) if horizontal else (19, 25)
 
     def bounds(self):
@@ -57,14 +58,12 @@ class Car:
                     distance = gap
         if self.city:
             # 회전 차량이 합류해도 같은 차선의 앞차를 추월하지 않는다.
-            lane = self.y if self.horizontal else self.x
             for other in self.city.cars:
                 if other is self or other.horizontal != self.horizontal or other.direction != self.direction:
                     continue
-                other_lane = other.y if self.horizontal else other.x
                 other_position = other.x if self.horizontal else other.y
                 gap = (other_position - position) * self.direction
-                if other_lane == lane and gap > 0:
+                if other.lane == self.lane and gap > 0:
                     other_length = other.width if self.horizontal else other.height
                     distance = min(distance, max(0, gap - (length + other_length) / 2 - 4))
         if destination is not None:
@@ -80,13 +79,14 @@ class Car:
             position = -length
         if self.horizontal:
             self.x = position
+            if self.city:
+                self.y = self.city.street_lane_y(position, self.lane, self.direction, length / 2)
         else:
             self.y = position
         return False
 
     def reenter(self):
-        lane = self.y if self.horizontal else self.x
-        return self.enter_lane(self.horizontal, self.direction, lane)
+        return self.enter_lane(self.horizontal, self.direction, self.lane)
 
     def enter_lane(self, horizontal, direction, lane):
         length = 30 if horizontal else 25
@@ -96,14 +96,13 @@ class Car:
             for other in self.city.cars:
                 if other is self or other.horizontal != horizontal or other.direction != direction:
                     continue
-                other_lane = other.y if horizontal else other.x
                 other_position = other.x if horizontal else other.y
                 other_length = other.width if horizontal else other.height
                 clearance = (length + other_length) / 2 + 4
-                if other_lane == lane and abs(other_position - start) < clearance:
+                if other.lane == lane and abs(other_position - start) < clearance:
                     return False
-        self.set_heading(horizontal, direction)
         self.x, self.y = (start, lane) if horizontal else (lane, start)
+        self.set_heading(horizontal, direction)
         return True
 
     def draw(self):

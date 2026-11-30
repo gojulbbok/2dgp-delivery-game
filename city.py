@@ -66,6 +66,10 @@ class City:
                         zone_bottom = bottom + STREET_HEIGHT - curb_overlap
                     else:
                         zone_bottom = bottom + curb_overlap - height
+                    if not parked:
+                        zone_bottom += -7 if upper else 7
+                    elif not upper:
+                        zone_bottom += 6
                     box = (x - width // 2, zone_bottom, x + width // 2, zone_bottom + height)
                     self.obstacles.append(box)
                     if parked:
@@ -97,6 +101,19 @@ class City:
         # 횡단보도 바깥쪽에서 차의 앞부분이 멈춘다.
         offset = -CROSSWALK_OFFSET - 3 if direction > 0 else road_width + CROSSWALK_OFFSET + 3
         return [start + offset for start in starts]
+
+    def street_lane_y(self, x, lane, direction, half_length):
+        # 장애물과 나란해지기 전에 조금씩 중앙선 쪽으로 비킨다.
+        clearance = STREET_CAR_HEIGHT / 2 + 1
+        shift = 0.0
+        for left, bottom, right, top in self.obstacles:
+            if not bottom - clearance < lane < top + clearance:
+                continue
+            needed = top + clearance - lane if direction > 0 else lane - (bottom - clearance)
+            distance = max(left - x, x - right, 0) - half_length
+            weight = 1 - min(1.0, max(0.0, distance / 22))
+            shift = max(shift, needed * weight)
+        return lane + direction * shift
 
     def draw(self):
         # 애비뉴와 스트리트가 교차하는 짙은 아스팔트 바탕.
