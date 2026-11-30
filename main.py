@@ -6,8 +6,9 @@ from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE,
                   SDL_RenderSetLogicalSize, SDL_GetError)
 import pico2d.pico2d as pico
 import game_world
-from city import City, Building, WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET, ROADSIDE_GAP, BUILDING_FRONT_OFFSET, overlaps
+from city import City, Building, WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET, ROADSIDE_GAP, BUILDING_FRONT_OFFSET
 from player import Player
+from delivery import Deliveries
 from pedestrian import Pedestrian, build_sidewalks
 from pedestrian_art import OUTFITS
 from traffic import Car, TurningCar, POLICE
@@ -119,10 +120,7 @@ def main():
         for kind, box in placements:
             game_world.add_object(Building(box, player, block_area, kind), 2)
 
-    # 시작 지점 오른쪽의 도로에 첫 배달지를 둔다.
-    first_street = city.street_bottoms[0]
-    delivery_area = (238, first_street + 37, 272, first_street + 58)
-    delivery_complete = False
+    deliveries = Deliveries(city, game_world.world[2], player.size)
     font = load_font('C:/Windows/Fonts/arial.ttf', 26)
 
     running = True
@@ -137,21 +135,18 @@ def main():
         frame_time = min(current_time - previous_time, 0.05)
         previous_time = current_time
         game_world.update(frame_time)
-        if not delivery_complete:
-            if overlaps(player.bounds(), delivery_area):
-                delivery_complete = True
+        deliveries.update(player.bounds())
         clear_canvas()
         game_world.render()
         for pedestrian in pedestrians:
             pedestrian.draw(in_front=True)
+        deliveries.draw()
         player.draw_player_marker()
         draw_rectangle(11, HEIGHT - 43, 211, HEIGHT - 10, 32, 36, 40, 228, filled=True)
-        if not delivery_complete:
-            draw_rectangle(*delivery_area, 255, 219, 109, 255)
-            font.draw(20, HEIGHT - 35, 'Deliveries: 0 / 1', (255, 255, 255))
-        else:
-            font.draw(20, HEIGHT - 35, 'Deliveries: 1 / 1', (255, 255, 255))
-            font.draw(WIDTH // 2 - 125, HEIGHT // 2, 'Delivery complete!', (255, 255, 0))
+        font.draw(20, HEIGHT - 35, f'Deliveries: {deliveries.completed} / {deliveries.total}',
+                  (255, 255, 255))
+        if not deliveries.remaining:
+            font.draw(WIDTH // 2 - 140, HEIGHT // 2, 'All deliveries complete!', (255, 255, 0))
         update_canvas()
         delay(0.001)
     close_canvas()

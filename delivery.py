@@ -1,0 +1,45 @@
+from random import choice, sample
+
+from pico2d import draw_rectangle
+from city import BUILDING_FRONT_OFFSET, STREET_HEIGHT, overlaps
+from markers import YELLOW_ARROW, draw_arrow
+
+
+class Deliveries:
+    def __init__(self, city, buildings, rider_size, count=5):
+        self.total = count
+        by_street = {bottom: [] for bottom in city.street_bottoms}
+        half = rider_size / 2
+        for building in buildings:
+            left, base, right, _ = building.box
+            curb = base - BUILDING_FRONT_OFFSET
+            street_bottom = curb - STREET_HEIGHT
+            if street_bottom not in by_street:
+                continue
+            x, y = round((left + right) / 2), curb - 16
+            # 배달 목표와 도로 가운데에서 접근하는 공간을 함께 확인한다.
+            approach = (x - half, street_bottom + STREET_HEIGHT / 2 - half,
+                        x + half, y + half)
+            box = (x - 14, y - 7, x + 14, y + 7)
+            if any(overlaps(box, obstacle) or overlaps(approach, obstacle)
+                   for obstacle in city.obstacle_draw_boxes):
+                continue
+            by_street[street_bottom].append(box)
+
+        groups = [boxes for boxes in by_street.values() if boxes]
+        # 먼저 거리마다 한 곳씩 뽑고, 남은 자리는 전체 후보에서 채운다.
+        self.remaining = [choice(boxes) for boxes in sample(groups, min(count, len(groups)))]
+        available = [box for boxes in groups for box in boxes if box not in self.remaining]
+        self.remaining.extend(sample(available, count - len(self.remaining)))
+
+    @property
+    def completed(self):
+        return self.total - len(self.remaining)
+
+    def update(self, rider_bounds):
+        self.remaining[:] = [box for box in self.remaining if not overlaps(rider_bounds, box)]
+
+    def draw(self):
+        for left, bottom, right, top in self.remaining:
+            draw_rectangle(left, bottom, right, top, 255, 219, 109, 255)
+            draw_arrow((left + right) / 2, top + 3, 0.9, YELLOW_ARROW)

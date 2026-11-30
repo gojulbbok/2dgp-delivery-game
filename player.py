@@ -1,6 +1,7 @@
 from pico2d import draw_line, draw_rectangle, load_image
 from sdl2 import SDL_KEYDOWN, SDL_KEYUP, SDLK_UP, SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT
 from city import WIDTH, HEIGHT, ASSETS, overlaps
+from markers import BLUE_ARROW, arrow_height, draw_arrow
 
 
 class Player:
@@ -184,25 +185,9 @@ class Player:
                           255, 184, 74, round(255 * (1 - age / 0.6)))
 
     def draw_player_marker(self):
-        # 2픽셀 단위로 그린 화살표는 건물 위에서도 또렷하게 보인다.
-        silhouette = (5, 5, 5, 5, 5, 5, 13, 11, 9, 7, 5, 3, 1)
-        scale = self.visual_scale
-        marker_height = round(2 * len(silhouette) * scale)
-        margin = round((max(silhouette) + 0.5) * scale)
-        x = max(margin, min(WIDTH - margin, round(self.x)))
         y = round(self.y)
-        gap_above = round(23 * scale)
-        above = y + gap_above + marker_height <= HEIGHT
-        bottom = y + gap_above if above else y - 18 - marker_height
-        outline = (15, 25, 38, 255)
-        for row, half_width in enumerate(silhouette):
-            step = len(silhouette) - 1 - row if above else row
-            row_bottom = bottom + round(step * 2 * scale)
-            row_top = bottom + round((step + 1) * 2 * scale)
-            outer = round((half_width + 0.5) * scale)
-            draw_rectangle(x - outer, row_bottom, x + outer, row_top, *outline, filled=True)
-            if 0 < row < len(silhouette) - 1:
-                inner = min(half_width - 1, silhouette[row - 1], silhouette[row + 1])
-                color = (162, 245, 249, 255) if row < 5 else (51, 210, 231, 255)
-                inner = round((inner + 0.5) * scale)
-                draw_rectangle(x - inner, row_bottom, x + inner, row_top, *color, filled=True)
+        gap_above = round(23 * self.visual_scale)
+        if y + gap_above + arrow_height(self.visual_scale) <= HEIGHT:
+            draw_arrow(self.x, y + gap_above, self.visual_scale, BLUE_ARROW)
+        else:
+            draw_arrow(self.x, y - 18, self.visual_scale, BLUE_ARROW, down=False)
