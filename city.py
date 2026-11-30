@@ -334,6 +334,9 @@ class Building:
         'cafe': ('building_cafe_v1.png', (262, 81, 669, 1186)),
         'tall_brick': ('building_tall_brick_v1.png', (182, 56, 705, 1383)),
         'green_store': ('building_green_store_v1.png', (201, 98, 799, 1116)),
+        'brownstone': ('building_brownstone_v1.png', (275, 48, 635, 1215)),
+        'diner': ('building_diner_v1.png', (93, 226, 1215, 643)),
+        'warehouse': ('building_warehouse_v1.png', (243, 82, 707, 1117)),
     }
 
     def __init__(self, box, player, block_area, kind):

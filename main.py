@@ -96,7 +96,9 @@ def main():
     # 건물 폭을 기준으로 배치하고 건물 사이 간격을 일정하게 유지한다.
     building_types = (('brick', 70, 129), ('apartment', 96, 145),
                       ('store', 98, 125), ('cafe', 76, 135),
-                      ('tall_brick', 76, 150), ('green_store', 98, 137))
+                      ('tall_brick', 76, 150), ('green_store', 98, 137),
+                      ('brownstone', 55, 145), ('diner', 110, 81),
+                      ('warehouse', 68, 150))
     for block_index, (left, bottom, right, top) in enumerate(city.blocks):
         count = 4 if right - left > 200 else 1
         selected = [building_types[(block_index * 2 + i) % len(building_types)]
