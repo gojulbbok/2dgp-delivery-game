@@ -164,7 +164,8 @@ class City:
         # 각 횡단보도를 교차로 입구에 놓아 양끝이 블록 보도에 닿게 한다.
         paint = (227, 224, 209, 255)
         vertical_stripe_count = 8
-        vertical_stripe_height = 6
+        vertical_stripe_width = 16
+        vertical_stripe_height = 5
         vertical_stripe_step = (STREET_HEIGHT - vertical_stripe_height) / (vertical_stripe_count - 1)
         for left in AVENUE_LEFTS:
             for bottom in self.street_bottoms:
@@ -173,8 +174,8 @@ class City:
                         rectangle((left + dx, y, left + dx + 6, y + 12), paint)
                 for index in range(vertical_stripe_count):
                     y = bottom + round(index * vertical_stripe_step)
-                    for x in (left - CROSSWALK_OFFSET, left + AVENUE_WIDTH + 2):
-                        rectangle((x, y, x + 12, y + vertical_stripe_height), paint)
+                    for x in (left - vertical_stripe_width, left + AVENUE_WIDTH):
+                        rectangle((x, y, x + vertical_stripe_width, y + vertical_stripe_height), paint)
 
         # 블록 전체는 통행할 수 없는 영역 그대로 두고 돌 보도로 표현한다.
         for block in self.blocks:
