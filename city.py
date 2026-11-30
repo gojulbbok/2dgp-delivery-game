@@ -1,0 +1,319 @@
+from pathlib import Path
+from pico2d import draw_rectangle, load_image
+from sdl2 import SDL_SetTextureAlphaMod, SDL_SetTextureBlendMode, SDL_BLENDMODE_BLEND
+
+WIDTH, HEIGHT = 1280, 720
+BLOCK_HEIGHT = 92
+STREET_HEIGHT = 65
+STREET_LANE_OFFSET = 15
+STREET_CAR_HEIGHT = 14
+AVENUE_WIDTH = 90
+AVENUE_LEFTS = (120, 595, 1070)
+CROSSWALK_OFFSET = 14
+BLOCK_STEP = BLOCK_HEIGHT + STREET_HEIGHT
+ASSETS = Path(__file__).resolve().parent / 'assets'
+
+
+def rectangle(box, color):
+    draw_rectangle(*box, *color, filled=True)
+
+
+def overlaps(a, b):
+    return a[0] < b[2] and a[2] > b[0] and a[1] < b[3] and a[3] > b[1]
+
+
+class City:
+    # 직진과 보호 회전 사이에 교차로를 비우는 시간을 둔다.
+    signal_phases = (
+        ('green', 'red', None, 6.0), ('yellow', 'red', None, 1.0),
+        ('red', 'red', None, 2.5), ('red', 'red', (False, 'left'), 3.5),
+        ('red', 'red', None, 2.5), ('red', 'red', (False, 'right'), 3.5),
+        ('red', 'red', None, 2.5), ('red', 'green', None, 6.0),
+        ('red', 'yellow', None, 1.0), ('red', 'red', None, 2.5),
+        ('red', 'red', (True, 'left'), 3.5), ('red', 'red', None, 2.5),
+        ('red', 'red', (True, 'right'), 3.5), ('red', 'red', None, 2.5),
+    )
+
+    def __init__(self):
+        # 세로 대로와 가로 스트리트 사이의 블록을 충돌 경계로 사용한다.
+        block_rows = range(0, HEIGHT, BLOCK_STEP)
+        self.street_bottoms = tuple(y + BLOCK_HEIGHT for y in block_rows
+                                    if y + BLOCK_HEIGHT < HEIGHT)
+        self.blocks = [(left, y, right, y + BLOCK_HEIGHT)
+                       for y in block_rows
+                       for left, right in ((0, 120), (210, 595),
+                                           (685, 1070), (1160, WIDTH))]
+        self.cars = []
+        self.signal_phase = 0
+        self.signal_elapsed = 0.0
+        self.tree = load_image(str(ASSETS / 'street_tree_v1.png'))
+        SDL_SetTextureBlendMode(self.tree.texture, SDL_BLENDMODE_BLEND)
+        # 기존 장애물의 폭과 높이를 사용해 가까운 도로 가장자리로 배치한다.
+        street_obstacles = (
+            ((290, 44, 325, 59), (450, 29, 480, 43),
+             (760, 38, 790, 52), (960, 19, 990, 33)),
+            ((300, 19, 330, 33), (470, 39, 500, 53),
+             (760, 13, 790, 27), (920, 26, 955, 41)),
+            ((310, 19, 340, 33), (420, 7, 455, 22),
+             (780, 36, 810, 50), (960, 13, 990, 28)),
+            ((320, 36, 350, 50), (480, 12, 510, 25),
+             (795, 20, 825, 35), (940, 41, 970, 56)),
+        )
+        self.obstacles = []
+        self.work_zones = []
+        self.parked_trucks = []
+        curb_overlap = STREET_LANE_OFFSET - STREET_CAR_HEIGHT // 2
+        for row, (bottom, obstacles) in enumerate(zip(self.street_bottoms, street_obstacles)):
+            for index, (left, low, right, high) in enumerate(obstacles):
+                parked = (row + index) % 2 == 1
+                upper_curb = index >= 2 if parked else low + high >= STREET_HEIGHT
+                if parked:
+                    center_x = (left + right) // 2
+                    zone_left, zone_right = center_x - 21, center_x + 21
+                    height = 23
+                else:
+                    extra_x = round((right - left) * 0.125)
+                    extra_y = round((high - low) * 0.125)
+                    zone_left, zone_right = left - extra_x, right + extra_x
+                    height = high - low + 2 * extra_y
+
+                if upper_curb:
+                    zone_bottom = bottom + STREET_HEIGHT - curb_overlap
+                    zone_top = zone_bottom + height
+                else:
+                    zone_top = bottom + curb_overlap
+                    zone_bottom = zone_top - height
+                box = (zone_left, zone_bottom, zone_right, zone_top)
+                self.obstacles.append(box)
+                if parked:
+                    self.parked_trucks.append((box, 'h' if upper_curb else ''))
+                else:
+                    self.work_zones.append(box)
+        self.parked_truck_image = load_image(str(ASSETS / 'parked_delivery_truck_v1.png'))
+        self.parked_truck_clip = (286, 65, 1219, 695)
+        self.work_zone_image = load_image(str(ASSETS / 'road_maintenance_v1.png'))
+        self.work_zone_clip = (93, 110, 1749, 571)
+
+
+    def update(self, frame_time):
+        self.signal_elapsed += frame_time
+        while self.signal_elapsed >= self.signal_phases[self.signal_phase][3]:
+            self.signal_elapsed -= self.signal_phases[self.signal_phase][3]
+            self.signal_phase = (self.signal_phase + 1) % len(self.signal_phases)
+
+    def signal_color(self, horizontal):
+        avenue, street, _, _ = self.signal_phases[self.signal_phase]
+        return street if horizontal else avenue
+
+    def turn_allowed(self, horizontal, turn):
+        return self.signal_phases[self.signal_phase][2] == (horizontal, turn)
+
+    def stop_lines(self, horizontal, direction):
+        starts = AVENUE_LEFTS if horizontal else self.street_bottoms
+        road_width = AVENUE_WIDTH if horizontal else STREET_HEIGHT
+        # 횡단보도 바깥쪽에서 차의 앞부분이 멈춘다.
+        offset = -CROSSWALK_OFFSET - 3 if direction > 0 else road_width + CROSSWALK_OFFSET + 3
+        return [start + offset for start in starts]
+
+    def draw(self):
+        # 애비뉴와 스트리트가 교차하는 짙은 아스팔트 바탕.
+        rectangle((0, 0, WIDTH, HEIGHT), (59, 62, 63, 255))
+        for left in AVENUE_LEFTS:
+            self.draw_centerline(left + AVENUE_WIDTH // 2, horizontal=False)
+        for bottom in self.street_bottoms:
+            self.draw_centerline(bottom + STREET_HEIGHT // 2, horizontal=True)
+
+        # 각 횡단보도를 교차로 입구에 놓아 양끝이 블록 보도에 닿게 한다.
+        paint = (227, 224, 209, 255)
+        for left in AVENUE_LEFTS:
+            for bottom in self.street_bottoms:
+                for dx in range(0, AVENUE_WIDTH, 12):
+                    for y in (bottom - CROSSWALK_OFFSET, bottom + STREET_HEIGHT + 2):
+                        rectangle((left + dx, y, left + dx + 6, y + 12), paint)
+                for dy in range(0, STREET_HEIGHT, 14):
+                    for x in (left - CROSSWALK_OFFSET, left + AVENUE_WIDTH + 2):
+                        rectangle((x, bottom + dy, x + 12, min(bottom + dy + 9, bottom + STREET_HEIGHT)), paint)
+
+        # 블록 전체는 통행할 수 없는 영역 그대로 두고 돌 보도로 표현한다.
+        for left, bottom, right, top in self.blocks:
+            rectangle((left, bottom, right, top), (93, 91, 86, 255))
+            rectangle((left + 3, bottom + 3, right - 3, top - 3), (166, 158, 141, 255))
+            for x in range(left + 24, right - 3, 24):
+                rectangle((x, bottom + 4, x + 1, top - 4), (146, 139, 126, 255))
+            for y in range(bottom + 24, top - 3, 24):
+                rectangle((left + 4, y, right - 4, y + 1), (146, 139, 126, 255))
+            # 건물 앞 보도와 뒤쪽 건물 부지를 색으로 구분한다.
+            rectangle((left + 15, bottom + 29, right - 15, top - 15), (133, 126, 114, 255))
+            rectangle((left + 15, bottom + 27, right - 15, bottom + 29), (112, 106, 96, 255))
+            # 보도에 작은 가로수를 일정한 간격으로 둔다. 충돌에는 영향을 주지 않는다.
+            for x in range(left + 42, right - 15, 105):
+                rectangle((x - 10, bottom + 5, x + 10, bottom + 18), (69, 65, 59, 255))
+                rectangle((x - 9, bottom + 7, x + 9, bottom + 17), (201, 190, 169, 255))
+                rectangle((x - 7, bottom + 8, x + 7, bottom + 15), (88, 62, 45, 255))
+                rectangle((x - 5, bottom + 9, x - 2, bottom + 11), (134, 102, 70, 255))
+                rectangle((x + 3, bottom + 12, x + 6, bottom + 14), (120, 91, 63, 255))
+                self.tree.clip_draw(249, 269, 699, 787, x, bottom + 24, 25, 28)
+            for x in range(left + 78, right - 25, 105):
+                self.draw_flowerbed(x, bottom + 16)
+
+            # 도로와 만나는 보도 가장자리.
+            rectangle((left, bottom, right, bottom + 3), (202, 194, 177, 255))
+            rectangle((left, top - 3, right, top), (113, 109, 100, 255))
+
+        # 횡단보도와 같은 교차로 좌표에서 네 모서리의 신호를 배치한다.
+        for left in AVENUE_LEFTS:
+            for bottom in self.street_bottoms:
+                right = left + AVENUE_WIDTH
+                top = bottom + STREET_HEIGHT
+                self.draw_signal(left - 6, bottom - 8, 1, horizontal=False)
+                self.draw_signal(right + 6, top + 8, -1, horizontal=False)
+                self.draw_signal(left - 6, top + 8, -1, horizontal=True)
+                self.draw_signal(right + 6, bottom - 8, 1, horizontal=True)
+
+        # 차량이 멈추는 위치를 진행 방향별로 표시한다.
+        stop_paint = (183, 181, 171, 255)
+        for direction in (1, -1):
+            for x in self.stop_lines(True, direction):
+                for bottom in self.street_bottoms:
+                    middle = bottom + STREET_HEIGHT // 2
+                    low, high = (bottom, middle) if direction > 0 else (middle, bottom + STREET_HEIGHT)
+                    rectangle((x - 1, low + 2, x + 1, high - 2), stop_paint)
+            for y in self.stop_lines(False, direction):
+                for left in AVENUE_LEFTS:
+                    middle = left + AVENUE_WIDTH // 2
+                    low, high = (left, middle) if direction > 0 else (middle, left + AVENUE_WIDTH)
+                    rectangle((low + 2, y - 1, high - 2, y + 1), stop_paint)
+
+        for box in self.work_zones:
+            self.draw_work_zone(box)
+        for (left, bottom, right, top), flip in self.parked_trucks:
+            # 옆모습으로 그려 가로 도로와 같은 방향으로 주차한다.
+            self.parked_truck_image.clip_composite_draw(*self.parked_truck_clip, 0, flip,
+                                            (left + right) / 2, (bottom + top) / 2,
+                                            right - left, top - bottom)
+
+    def draw_centerline(self, center, horizontal):
+        # 각 도로 구간에 차선을 새로 맞춰 정지선 너머로 삐져나오지 않게 한다.
+        starts = [0] + self.stop_lines(horizontal, -1)
+        ends = self.stop_lines(horizontal, 1) + [WIDTH if horizontal else HEIGHT]
+        paint = (221, 178, 75, 255)
+        for start, end in zip(starts, ends):
+            count = (end - start - 4) // 24
+            if count < 1:
+                continue
+            first = start + (end - start - (12 + 24 * (count - 1))) // 2
+            for index in range(count):
+                low = first + index * 24
+                high = low + 12
+                for stripe in (center - 2, center + 1):
+                    box = ((low, stripe, high, stripe + 1) if horizontal
+                           else (stripe, low, stripe + 1, high))
+                    if not any(overlaps(box, obstacle) for obstacle in self.obstacles):
+                        rectangle(box, paint)
+
+    def draw_work_zone(self, box):
+        left, bottom, right, top = box
+        self.work_zone_image.clip_draw(*self.work_zone_clip,
+                                       (left + right) / 2, (bottom + top) / 2,
+                                       right - left, top - bottom)
+
+    def draw_flowerbed(self, x, y):
+        rectangle((x - 13, y - 6, x + 13, y + 5), (55, 44, 40, 255))
+        rectangle((x - 12, y - 4, x + 12, y), (147, 89, 63, 255))
+        rectangle((x - 12, y, x + 12, y + 3), (194, 131, 90, 255))
+        rectangle((x - 10, y + 2, x + 10, y + 6), (55, 84, 47, 255))
+        for dx, dy, color in ((-7, 6, (234, 145, 143, 255)),
+                              (-2, 8, (249, 208, 115, 255)),
+                              (4, 6, (234, 145, 143, 255)),
+                              (8, 8, (249, 208, 115, 255))):
+            rectangle((x + dx - 2, y + dy - 2, x + dx + 3, y + dy + 1),
+                      (92, 125, 58, 255))
+            rectangle((x + dx, y + dy, x + dx + 2, y + dy + 2), color)
+            rectangle((x + dx, y + dy + 1, x + dx + 1, y + dy + 2),
+                      (255, 231, 190, 255))
+
+    def draw_signal(self, x, y, toward_road, horizontal):
+        dark = (34, 37, 38, 255)
+        rectangle((x - 3, y, x + 4, y + 3), dark)
+        rectangle((x - 1, y + 2, x + 2, y + 37), (73, 79, 78, 255))
+        rectangle((x, y + 4, x + 1, y + 37), (140, 146, 137, 255))
+
+        # 차량 흐름과 나란히 건널 때에만 보행 신호를 표시한다.
+        signal = self.signal_color(horizontal)
+        rectangle((x - 4, y + 12, x + 5, y + 24), dark)
+        if signal == 'green':
+            white = (246, 241, 218, 255)
+            for dx, dy in ((0, 21), (0, 19), (0, 18), (-1, 18),
+                           (1, 19), (-1, 17), (-2, 16), (1, 16)):
+                rectangle((x + dx, y + dy, x + dx + 1, y + dy + 1), white)
+        else:
+            red = (239, 97, 75, 255)
+            rectangle((x - 1, y + 17, x + 2, y + 20), red)
+            rectangle((x, y + 20, x + 2, y + 22), red)
+
+        # 차도 쪽으로 뻗은 팔에 차량용 3색 신호를 단다.
+        head_x = x + toward_road * 11
+        rectangle((min(x, head_x), y + 35, max(x, head_x) + 1, y + 38),
+                  (102, 110, 106, 255))
+        rectangle((head_x - 4, y + 22, head_x + 5, y + 39), dark)
+        rectangle((head_x - 3, y + 23, head_x + 4, y + 38), (158, 113, 47, 255))
+        for light, dy, lit, dim in (
+                ('red', 34, (255, 83, 66, 255), (99, 50, 42, 255)),
+                ('yellow', 29, (255, 210, 73, 255), (114, 86, 39, 255)),
+                ('green', 24, (89, 241, 126, 255), (43, 91, 61, 255))):
+            rectangle((head_x - 3, y + dy + 3, head_x + 4, y + dy + 4), dark)
+            color = lit if signal == light else dim
+            rectangle((head_x - 2, y + dy, head_x + 3, y + dy + 3), color)
+
+        # 원형 직진 신호 위에 좌·우회전 화살표를 나란히 표시한다.
+        rectangle((head_x - 10, y + 39, head_x + 10, y + 47), dark)
+        for turn, dx, sign in (('left', -5, -1), ('right', 5, 1)):
+            color = (89, 241, 126, 255) if self.turn_allowed(horizontal, turn) else (64, 92, 71, 255)
+            center = head_x + dx
+            tip = center + sign * 3
+            rectangle((center - 3, y + 42, center + 4, y + 44), color)
+            for step in (1, 2):
+                px = tip - sign * step
+                rectangle((px, y + 42 - step, px + 1, y + 44 + step), color)
+
+
+
+class Building:
+    images = {}
+    # 이미지의 투명 여백을 제외한 영역 (왼쪽, 아래, 너비, 높이)
+    sprites = {
+        'brick': ('building_brick_v1.png', (304, 136, 582, 1073)),
+        'apartment': ('building_apartment_v1.png', (215, 104, 745, 1124)),
+        'store': ('building_store_v1.png', (210, 166, 778, 994)),
+        'cafe': ('building_cafe_v1.png', (262, 81, 669, 1186)),
+        'tall_brick': ('building_tall_brick_v1.png', (182, 56, 705, 1383)),
+        'green_store': ('building_green_store_v1.png', (201, 98, 799, 1116)),
+    }
+
+    def __init__(self, box, player, block_area, kind):
+        self.box = box
+        self.player = player
+        self.block_area = block_area
+        filename, self.clip = Building.sprites[kind]
+        if kind not in Building.images:
+            image = load_image(str(ASSETS / filename))
+            SDL_SetTextureBlendMode(image.texture, SDL_BLENDMODE_BLEND)
+            Building.images[kind] = image
+        self.image = Building.images[kind]
+
+    def update(self, frame_time):
+        pass
+
+    def draw(self):
+        # 진입 전에는 모든 건물을 살짝 투명하게 그린다.
+        # 같은 블록의 건물은 하나의 영역을 기준으로 함께 가린다.
+        behind = overlaps(self.player.bounds(), self.block_area)
+        # 가려진 상태에서 충돌하면 멈춰 있는 동안 뒤편 상황을 보여준다.
+        if behind and self.player.collision_time > 0:
+            alpha = 85
+        else:
+            alpha = 255 if behind else 135
+        x1, y1, x2, y2 = self.box
+        SDL_SetTextureAlphaMod(self.image.texture, alpha)
+        self.image.clip_draw(*self.clip, (x1 + x2) / 2, (y1 + y2) / 2,
+                             x2 - x1, y2 - y1)
