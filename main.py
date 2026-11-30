@@ -7,7 +7,7 @@ from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE,
 import pico2d.pico2d as pico
 import game_world
 from city import (City, Building, WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET,
-                  BUILDING_FRONT_OFFSET, BLOCK_STEP, LONG_BLOCK_SPANS)
+                  BUILDING_FRONT_OFFSET, BLOCK_HEIGHT, BLOCK_STEP, LONG_BLOCK_SPANS)
 from player import Player
 from hud import draw_game_hud
 from road_rules import RoadRules
@@ -220,8 +220,10 @@ def main():
         return
 
     buildings = game_world.world[2]
-    departure_diner = min((building for building in buildings if building.kind == 'diner'),
-                          key=lambda building: building.box[1])
+    departure_base = HEIGHT - 3 * BLOCK_STEP - BLOCK_HEIGHT + BUILDING_FRONT_OFFSET
+    departure_diner = next(building for building in buildings
+                           if building.kind == 'diner' and building.box[1] == departure_base
+                           and building.block_area[0] == LONG_BLOCK_SPANS[-1][0])
     if not play_opening_ride(city, player, pedestrians, departure_diner):
         close_canvas()
         return

@@ -1,6 +1,6 @@
 from math import hypot
 
-from city import AVENUE_LEFTS, AVENUE_WIDTH, STREET_HEIGHT, overlaps
+from city import AVENUE_LEFTS, AVENUE_WIDTH, BUILDING_FRONT_OFFSET, STREET_HEIGHT, overlaps
 
 
 class OpeningRide:
@@ -12,19 +12,18 @@ class OpeningRide:
         self.city = city
         self.rider = rider
         self.segment = 0
-        street = city.street_bottoms[0]
+        curb_y = diner.box[1] - BUILDING_FRONT_OFFSET
+        street = curb_y - STREET_HEIGHT
         diner_x = round((diner.box[0] + diner.box[2]) / 2)
+        departure_y = curb_y - rider.size / 2 - 1
         entry_x = AVENUE_LEFTS[-1] + AVENUE_WIDTH - 25
         westbound_y = street + STREET_HEIGHT - 20
-        # 우측 대로를 올라와 좌회전한 뒤, 공사 구간을 비켜 식당 앞 도로변에 선다.
+        # 우측 대로에서 좌회전한 뒤 식당 입구 앞 도로변으로 붙는다.
         self.route = (
             (entry_x, street + 20, self.avenue_green),
             (entry_x - 27, westbound_y - 3, self.left_green),
             (entry_x - 53, westbound_y, self.left_green),
-            (diner_x + 100, westbound_y, self.street_green),
-            (diner_x + 79, street + 38, self.street_green),
-            (diner_x + 33, street + 38, self.street_green),
-            (diner_x, street + 11, self.street_green),
+            (diner_x, departure_y, self.street_green),
         )
         rider.x, rider.y = entry_x, -32
         rider.face_motion(0, 1)
@@ -32,7 +31,7 @@ class OpeningRide:
         city.opening_rider = rider
         city.opening_signal = self.avenue_green
         # 식당 앞쪽 차로로 들어오는 차량은 인트로가 끝날 때까지 앞에서 기다린다.
-        city.opening_stop_x = diner_x - 53
+        city.opening_stop_x = city.stop_lines(True, -1)[-1]
 
     def turn_space_clear(self):
         entry_x, entry_y, _ = self.route[0]
