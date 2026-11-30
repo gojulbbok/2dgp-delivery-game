@@ -6,7 +6,7 @@ from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE,
                   SDL_RenderSetLogicalSize, SDL_GetError)
 import pico2d.pico2d as pico
 import game_world
-from city import City, Building, WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET, BUILDING_FRONT_OFFSET
+from city import City, Building, WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET, ROADSIDE_GAP, BUILDING_FRONT_OFFSET
 from player import Player
 from hud import draw_game_hud
 from road_rules import RoadRules
@@ -97,7 +97,7 @@ def main():
     building_types = (('brick', 70, 129), ('apartment', 96, 145),
                       ('store', 98, 125), ('cafe', 76, 135),
                       ('tall_brick', 76, 150), ('green_store', 98, 137))
-    for block_index, (left, bottom, right, _) in enumerate(city.blocks):
+    for block_index, (left, bottom, right, top) in enumerate(city.blocks):
         count = 4 if right - left > 200 else 1
         selected = [building_types[(block_index * 2 + i) % len(building_types)]
                     for i in range(count)]
@@ -105,29 +105,27 @@ def main():
         width_factors = (0.92, 1.06, 0.97, 1.08, 0.95)
         selected = [(kind, round(width * width_factors[(block_index + i * 2) % 5]), height)
                     for i, (kind, width, height) in enumerate(selected)]
+        gap = 2
         building_bottom = bottom + BUILDING_FRONT_OFFSET
         height_scale = 0.72
         groups = [(left + 15, right - 15, selected)]
-        opening = city.roadside_gaps.get((left, bottom))
-        if opening is not None:
-            # 도로변 장애물과 건물 사이의 틈을 함께 옮긴다.
-            gap_left, gap_right = opening
-            groups = [(left + 15, gap_left, selected[:2]),
-                      (gap_right, right - 15, selected[2:])]
+        if count == 4 and top < HEIGHT:
+            # 아래쪽 도로변 장애물 앞은 건물 사이로 보이도록 비워 둔다.
+            center = (left + right) // 2
+            groups = [(left + 15, center - ROADSIDE_GAP // 2, selected[:2]),
+                      (center + ROADSIDE_GAP // 2, right - 15, selected[2:])]
 
         placements = []
         for start, end, buildings in groups:
-            gaps = [random.randint(2, 11) for _ in buildings[1:]] + [0]
-            buildings_width = sum(width for _, width, _ in buildings)
-            scale = min(1.0, (end - start - sum(gaps)) / buildings_width)
-            group_width = buildings_width * scale + sum(gaps)
-            x = start + (end - start - group_width) / 2
-            for (kind, width, height), gap in zip(buildings, gaps):
+            total_width = sum(width for _, width, _ in buildings) + gap * (len(buildings) - 1)
+            scale = min(1.0, (end - start) / total_width)
+            x = start + (end - start - total_width * scale) / 2
+            for kind, width, height in buildings:
                 width *= scale
                 height *= scale * height_scale
                 box = (x, building_bottom, x + width, building_bottom + height)
                 placements.append((kind, box))
-                x += width + gap
+                x += width + gap * scale
 
         block_area = (left, building_bottom, right, max(box[3] for _, box in placements))
         for kind, box in placements:

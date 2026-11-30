@@ -1,5 +1,4 @@
 from pathlib import Path
-from random import randint
 from pico2d import draw_rectangle, load_image
 from sdl2 import SDL_SetTextureAlphaMod, SDL_SetTextureBlendMode, SDL_BLENDMODE_BLEND
 
@@ -11,6 +10,7 @@ STREET_CAR_HEIGHT = 14
 AVENUE_WIDTH = 90
 AVENUE_LEFTS = (120, 595, 1070)
 LONG_BLOCK_SPANS = ((210, 595), (685, 1070))
+ROADSIDE_GAP = 52
 SIDEWALK_PATH_OFFSET = 26
 BUILDING_FRONT_OFFSET = 32
 CROSSWALK_OFFSET = 14
@@ -55,15 +55,11 @@ class City:
         self.obstacle_draw_boxes = []
         self.work_zones = []
         self.parked_trucks = []
-        self.roadside_gaps = {}
         curb_overlap = STREET_LANE_OFFSET - STREET_CAR_HEIGHT // 2
         for row, bottom in enumerate(self.street_bottoms):
             for index, (left, right) in enumerate(LONG_BLOCK_SPANS):
                 lower_truck = (row + index) % 2 == 0
-                lower_x = (left + right) // 2 + randint(-22, 22)
-                half_gap = randint(24, 31)
-                self.roadside_gaps[left, bottom - BLOCK_HEIGHT] = (lower_x - half_gap,
-                                                                  lower_x + half_gap)
+                lower_x = (left + right) // 2
                 # 위쪽은 화단과 다음 가로수 사이의 빈 보도를 이용한다.
                 upper_x = left + (112 if (row + index) % 2 == 0 else 217)
                 for x, upper, parked in ((lower_x, False, lower_truck),
