@@ -6,6 +6,7 @@ from city import WIDTH, HEIGHT, ASSETS, overlaps
 class Player:
     visual_scale = 0.99
     collision_duration = 0.5
+    invulnerability_duration = 0.75
     frame_duration = {'idle': 0.24, 'drive': 0.09, 'impact': collision_duration / 3}
 
     animation_clips = {
@@ -23,6 +24,7 @@ class Player:
         self.blocks = blocks
         self.cars = cars if cars is not None else []
         self.collision_time = 0
+        self.invulnerability_time = 0.0
         self.image = load_image(str(ASSETS / 'scooter_rider_animation_v1.png'))
         self.animation = 'idle'
         self.animation_elapsed = 0.0
@@ -51,6 +53,7 @@ class Player:
             self.animation_elapsed += frame_time
 
     def update(self, frame_time):
+        self.invulnerability_time = max(0.0, self.invulnerability_time - frame_time)
         if self.collision_time > 0:
             self.collision_time = max(0, self.collision_time - frame_time)
             self.animate('impact' if self.collision_time > 0 else 'idle', frame_time)
@@ -69,21 +72,26 @@ class Player:
         y = max(half, min(HEIGHT - half, self.y + dy * self.speed * frame_time))
         hit_obstacle = any(overlaps(self.bounds(x, y), obstacle) for obstacle in self.obstacles)
         hit_car = any(overlaps(self.bounds(x, y), car.bounds()) for car in self.cars)
-        if hit_obstacle or hit_car:
+        if self.invulnerability_time == 0 and (hit_obstacle or hit_car):
             self.collision_time = self.collision_duration
+            self.invulnerability_time = self.invulnerability_duration
             self.keys.clear()
             self.animate('impact', 0.0)
             return
 
         # 블록의 경계에서는 안으로 들어가지 않고 벽을 따라 움직일 수 있다.
         previous = self.x, self.y
-        if not any(overlaps(self.bounds(x, self.y), block) for block in self.blocks):
+        # 무적 중에도 고정 장애물은 막지만 추가 충돌 경직은 주지 않는다.
+        barriers = [*self.blocks, *self.obstacles] if self.invulnerability_time > 0 else self.blocks
+        if not any(overlaps(self.bounds(x, self.y), block) for block in barriers):
             self.x = x
-        if not any(overlaps(self.bounds(self.x, y), block) for block in self.blocks):
+        if not any(overlaps(self.bounds(self.x, y), block) for block in barriers):
             self.y = y
         self.animate('drive' if previous != (self.x, self.y) else 'idle', frame_time)
 
     def draw(self):
+        if self.collision_time == 0 and int(self.invulnerability_time * 16) % 2:
+            return
         frames = self.animation_clips[self.animation]
         frame = int(self.animation_elapsed / self.frame_duration[self.animation])
         if self.animation == 'impact':
