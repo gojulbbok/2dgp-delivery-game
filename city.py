@@ -9,6 +9,8 @@ STREET_LANE_OFFSET = 15
 STREET_CAR_HEIGHT = 14
 AVENUE_WIDTH = 90
 AVENUE_LEFTS = (120, 595, 1070)
+LONG_BLOCK_SPANS = ((210, 595), (685, 1070))
+ROADSIDE_GAP = 52
 CROSSWALK_OFFSET = 14
 BLOCK_STEP = BLOCK_HEIGHT + STREET_HEIGHT
 ASSETS = Path(__file__).resolve().parent / 'assets'
@@ -41,54 +43,35 @@ class City:
                                     if y + BLOCK_HEIGHT < HEIGHT)
         self.blocks = [(left, y, right, y + BLOCK_HEIGHT)
                        for y in block_rows
-                       for left, right in ((0, 120), (210, 595),
-                                           (685, 1070), (1160, WIDTH))]
+                       for left, right in ((0, 120), *LONG_BLOCK_SPANS, (1160, WIDTH))]
         self.cars = []
         self.signal_phase = 0
         self.signal_elapsed = 0.0
         self.tree = load_image(str(ASSETS / 'street_tree_v1.png'))
         SDL_SetTextureBlendMode(self.tree.texture, SDL_BLENDMODE_BLEND)
-        # 기존 장애물의 폭과 높이를 사용해 가까운 도로 가장자리로 배치한다.
-        street_obstacles = (
-            ((290, 44, 325, 59), (450, 29, 480, 43),
-             (760, 38, 790, 52), (960, 19, 990, 33)),
-            ((300, 19, 330, 33), (470, 39, 500, 53),
-             (760, 13, 790, 27), (920, 26, 955, 41)),
-            ((310, 19, 340, 33), (420, 7, 455, 22),
-             (780, 36, 810, 50), (960, 13, 990, 28)),
-            ((320, 36, 350, 50), (480, 12, 510, 25),
-             (795, 20, 825, 35), (940, 41, 970, 56)),
-        )
         self.obstacles = []
         self.work_zones = []
         self.parked_trucks = []
         curb_overlap = STREET_LANE_OFFSET - STREET_CAR_HEIGHT // 2
-        for row, (bottom, obstacles) in enumerate(zip(self.street_bottoms, street_obstacles)):
-            for index, (left, low, right, high) in enumerate(obstacles):
-                parked = (row + index) % 2 == 1
-                upper_curb = index >= 2 if parked else low + high >= STREET_HEIGHT
-                if parked:
-                    center_x = (left + right) // 2
-                    zone_left, zone_right = center_x - 21, center_x + 21
-                    height = 23
-                else:
-                    extra_x = round((right - left) * 0.125)
-                    extra_y = round((high - low) * 0.125)
-                    zone_left, zone_right = left - extra_x, right + extra_x
-                    height = high - low + 2 * extra_y
-
-                if upper_curb:
-                    zone_bottom = bottom + STREET_HEIGHT - curb_overlap
-                    zone_top = zone_bottom + height
-                else:
-                    zone_top = bottom + curb_overlap
-                    zone_bottom = zone_top - height
-                box = (zone_left, zone_bottom, zone_right, zone_top)
-                self.obstacles.append(box)
-                if parked:
-                    self.parked_trucks.append((box, 'h' if upper_curb else ''))
-                else:
-                    self.work_zones.append(box)
+        for row, bottom in enumerate(self.street_bottoms):
+            for index, (left, right) in enumerate(LONG_BLOCK_SPANS):
+                lower_truck = (row + index) % 2 == 0
+                lower_x = (left + right) // 2
+                # 위쪽은 화단과 다음 가로수 사이의 빈 보도를 이용한다.
+                upper_x = left + (112 if (row + index) % 2 == 0 else 217)
+                for x, upper, parked in ((lower_x, False, lower_truck),
+                                         (upper_x, True, not lower_truck)):
+                    width, height = (42, 23) if parked else (40, 18)
+                    if upper:
+                        zone_bottom = bottom + STREET_HEIGHT - curb_overlap
+                    else:
+                        zone_bottom = bottom + curb_overlap - height
+                    box = (x - width // 2, zone_bottom, x + width // 2, zone_bottom + height)
+                    self.obstacles.append(box)
+                    if parked:
+                        self.parked_trucks.append((box, 'h' if upper else ''))
+                    else:
+                        self.work_zones.append(box)
         self.parked_truck_image = load_image(str(ASSETS / 'parked_delivery_truck_v1.png'))
         self.parked_truck_clip = (286, 65, 1219, 695)
         self.work_zone_image = load_image(str(ASSETS / 'road_maintenance_v1.png'))
