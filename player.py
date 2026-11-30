@@ -1,10 +1,18 @@
-from pico2d import draw_rectangle, load_image
+from pico2d import draw_line, draw_rectangle, load_image
 from sdl2 import SDL_KEYDOWN, SDL_KEYUP, SDLK_UP, SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT
 from city import WIDTH, HEIGHT, ASSETS, overlaps
 
 
 class Player:
     visual_scale = 1.1
+    collision_duration = 0.5
+    frame_duration = {'idle': 0.24, 'drive': 0.09, 'impact': collision_duration / 3}
+
+    animation_clips = {
+        'idle': ((88, 728, 346, 265), (597, 728, 347, 267), (1106, 728, 349, 257)),
+        'drive': ((87, 388, 351, 259), (596, 388, 353, 260), (1105, 388, 353, 259)),
+        'impact': ((80, 41, 357, 235), (593, 44, 358, 261), (1105, 43, 353, 257)),
+    }
 
     def __init__(self, obstacles, blocks, cars=None):
         self.x, self.y = 140, 115
@@ -15,8 +23,11 @@ class Player:
         self.blocks = blocks
         self.cars = cars if cars is not None else []
         self.collision_time = 0
-        self.image = load_image(str(ASSETS / 'scooter_side.png'))
+        self.image = load_image(str(ASSETS / 'scooter_animation_v1.png'))
+        self.animation = 'idle'
+        self.animation_elapsed = 0.0
         self.face_dir = 1
+        self.travel_x, self.travel_y = 1, 0
 
     def bounds(self, x=None, y=None):
         x = self.x if x is None else x
@@ -32,15 +43,25 @@ class Player:
         elif event.type == SDL_KEYUP:
             self.keys.discard(event.key)
 
+    def animate(self, state, frame_time):
+        if self.animation != state:
+            self.animation = state
+            self.animation_elapsed = 0.0
+        else:
+            self.animation_elapsed += frame_time
+
     def update(self, frame_time):
         if self.collision_time > 0:
             self.collision_time = max(0, self.collision_time - frame_time)
+            self.animate('impact' if self.collision_time > 0 else 'idle', frame_time)
             return
         dx = int(SDLK_RIGHT in self.keys) - int(SDLK_LEFT in self.keys)
         dy = int(SDLK_UP in self.keys) - int(SDLK_DOWN in self.keys)
         if dx and dy:
             dx *= 0.7071
             dy *= 0.7071
+        if dx or dy:
+            self.travel_x, self.travel_y = dx, dy
         if dx:
             self.face_dir = 1 if dx > 0 else -1
         half = self.size / 2
@@ -49,22 +70,78 @@ class Player:
         hit_obstacle = any(overlaps(self.bounds(x, y), obstacle) for obstacle in self.obstacles)
         hit_car = any(overlaps(self.bounds(x, y), car.bounds()) for car in self.cars)
         if hit_obstacle or hit_car:
-            self.collision_time = 0.5
+            self.collision_time = self.collision_duration
             self.keys.clear()
-        else:
-            # 블록의 경계에서는 안으로 들어가지 않고 벽을 따라 움직일 수 있다.
-            if not any(overlaps(self.bounds(x, self.y), block) for block in self.blocks):
-                self.x = x
-            if not any(overlaps(self.bounds(self.x, y), block) for block in self.blocks):
-                self.y = y
+            self.animate('impact', 0.0)
+            return
+
+        # 블록의 경계에서는 안으로 들어가지 않고 벽을 따라 움직일 수 있다.
+        previous = self.x, self.y
+        if not any(overlaps(self.bounds(x, self.y), block) for block in self.blocks):
+            self.x = x
+        if not any(overlaps(self.bounds(self.x, y), block) for block in self.blocks):
+            self.y = y
+        self.animate('drive' if previous != (self.x, self.y) else 'idle', frame_time)
 
     def draw(self):
-        if self.collision_time:
-            draw_rectangle(*self.bounds(), 250, 90, 85, 255, filled=True)
+        frames = self.animation_clips[self.animation]
+        frame = int(self.animation_elapsed / self.frame_duration[self.animation])
+        if self.animation == 'impact':
+            frame = min(frame, len(frames) - 1)
+        else:
+            frame %= len(frames)
+        clip = frames[frame]
         flip = 'h' if self.face_dir < 0 else ''
         width = round(32 * self.visual_scale)
         height = round(24 * self.visual_scale)
-        self.image.composite_draw(0, flip, self.x, self.y, width, height)
+        if self.animation == 'impact':
+            self.draw_impact()
+            jolt = (2, -2, 0)[frame] * self.face_dir
+        else:
+            self.draw_exhaust()
+            jolt = 0
+        self.image.clip_composite_draw(*clip, 0, flip, self.x + jolt, self.y, width, height)
+
+    def draw_puff(self, x, y, radius, alpha):
+        x, y = round(x), round(y)
+        draw_rectangle(x - radius, y - 1, x + radius + 1, y + 2,
+                       94, 102, 109, alpha, filled=True)
+        draw_rectangle(x - radius + 1, y - 2, x + radius, y + 3,
+                       178, 188, 192, alpha, filled=True)
+
+    def draw_exhaust(self):
+        driving = self.animation == 'drive'
+        vx, vy = (self.travel_x, self.travel_y) if driving else (self.face_dir, 0)
+        tail_x = self.x - 15 * self.face_dir
+        tail_y = self.y - 6
+        duration, distance = (0.28, 20) if driving else (0.55, 10)
+        for index in range(3 if driving else 2):
+            age = (self.animation_elapsed / duration + index * 0.37) % 1.0
+            self.draw_puff(tail_x - vx * distance * age, tail_y + 5 * age - vy * distance * age,
+                           2 + int(age * 2), round(175 * (1 - age)))
+
+        if driving:
+            for index, offset in enumerate((-8, 8)):
+                age = (self.animation_elapsed / 0.17 + index * 0.45) % 1.0
+                distance = 20 + 13 * age
+                x = self.x - vx * distance - vy * offset
+                y = self.y - vy * distance + vx * offset
+                draw_line(round(x), round(y), round(x - 7 * vx), round(y - 7 * vy),
+                          216, 234, 234, round(210 * (1 - age)))
+
+    def draw_impact(self):
+        age = min(1.0, self.animation_elapsed / self.collision_duration)
+        x = self.x + self.travel_x * 14
+        y = self.y + self.travel_y * 14
+        for dx, dy in ((-5, 7), (5, 9), (5, -7)):
+            self.draw_puff(x + dx * age, y + dy * age, 3 + int(age * 2),
+                           round(200 * (1 - age)))
+        if age < 0.6:
+            for dx, dy in ((-7, 11), (0, 12), (8, 8), (8, -6)):
+                start_x = round(x + dx * age)
+                start_y = round(y + dy * age)
+                draw_line(start_x, start_y, start_x + dx // 2, start_y + dy // 2,
+                          255, 184, 74, round(255 * (1 - age / 0.6)))
 
     def draw_player_marker(self):
         # 2픽셀 단위로 그린 화살표는 건물 위에서도 또렷하게 보인다.
