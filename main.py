@@ -98,16 +98,18 @@ def main():
                       ('store', 98, 125), ('cafe', 76, 135),
                       ('tall_brick', 76, 150), ('green_store', 98, 137),
                       ('brownstone', 55, 145), ('warehouse', 68, 150))
-    diner = ('diner', 110, 81)
+    diner = ('diner', 110, 81 * 1.2)
     edge_buildings = (('tall_brick', 76, 150), ('warehouse', 68, 150),
                       ('brownstone', 55, 145), ('apartment', 76, 145))
-    gap = 3
+    gap = 1
+    height_reference_gap = 3
     block_inset = 15
     for block_index, (left, bottom, right, top) in enumerate(city.blocks):
         start = left + block_inset
         end = right - block_inset
         building_bottom = bottom + BUILDING_FRONT_OFFSET
-        if right - left <= 200:
+        is_short_block = right - left <= 200
+        if is_short_block:
             # 좁은 블록은 안쪽 경계를 기준으로 두 채를 두며 바깥쪽 건물은 화면에서 잘린다.
             edge_index = (block_index // 4 + (2 if left else 0)) % len(edge_buildings)
             inner = edge_buildings[edge_index]
@@ -135,9 +137,14 @@ def main():
 
         # 간격을 먼저 빼고 남은 폭을 각 건물의 폭에 비례해 나눈다.
         total_width = sum(width for _, width, _ in selected)
-        available_width = end - start - gap * (len(selected) - 1)
+        gap_count = len(selected) - 1
+        available_width = end - start - gap * gap_count
         width_scale = available_width / total_width
-        height_scale = 0.72 * min(1.0, width_scale)
+        # 간격을 좁혀도 기존 건물 높이는 3픽셀 간격일 때의 비율을 유지한다.
+        height_scale = 0.72
+        if not is_short_block:
+            height_reference_width = end - start - height_reference_gap * gap_count
+            height_scale *= min(1.0, height_reference_width / total_width)
         used_width = 0
         placements = []
         for index, (kind, width, height) in enumerate(selected):
