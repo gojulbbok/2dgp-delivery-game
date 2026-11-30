@@ -122,11 +122,11 @@ def main():
         else:
             selected = [building_types[(block_index * 2 + i) % len(building_types)]
                         for i in range(5)]
-            # 화면 위에서부터 1열이다. 식당은 지정한 긴 블록의 바깥쪽 끝에만 둔다.
+            # 맨 위가 1행이다. 홀수 행은 왼쪽 끝, 짝수 행은 오른쪽 끝에 식당을 둔다.
             row_from_top = 1 + (HEIGHT - top) // BLOCK_STEP
-            if row_from_top == 1 and (left, right) == LONG_BLOCK_SPANS[0]:
+            if row_from_top % 2 == 1 and (left, right) == LONG_BLOCK_SPANS[0]:
                 selected[0] = diner
-            elif 2 <= row_from_top <= 4 and (left, right) == LONG_BLOCK_SPANS[-1]:
+            elif row_from_top % 2 == 0 and (left, right) == LONG_BLOCK_SPANS[-1]:
                 selected[-1] = diner
             # 같은 건물도 블록과 위치에 따라 폭이 조금씩 다르다.
             width_factors = (0.92, 1.06, 0.97, 1.08, 0.95)
