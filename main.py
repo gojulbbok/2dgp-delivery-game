@@ -101,7 +101,7 @@ def main():
     diner = ('diner', 110, 81)
     edge_buildings = (('tall_brick', 76, 150), ('warehouse', 68, 150),
                       ('brownstone', 55, 145), ('apartment', 76, 145))
-    gap = 4
+    gap = 3
     block_inset = 15
     for block_index, (left, bottom, right, top) in enumerate(city.blocks):
         start = left + block_inset
