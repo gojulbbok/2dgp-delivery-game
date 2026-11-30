@@ -1,7 +1,7 @@
 from collections import deque
 from random import choice
 
-from city import AVENUE_LEFTS, AVENUE_WIDTH, STREET_HEIGHT
+from city import AVENUE_LEFTS, AVENUE_WIDTH, STREET_HEIGHT, SIDEWALK_PATH_OFFSET
 from pedestrian_art import FRAME_COUNT, TILE_HEIGHT, TILE_WIDTH, make_pedestrian_images
 
 
@@ -16,9 +16,10 @@ def build_sidewalks(city):
     for left, bottom, right, top in city.blocks:
         x1, x2 = left + 8, right - 8
         y1, y2 = bottom + 8, top - 8
+        walkway = bottom + SIDEWALK_PATH_OFFSET
         # 건물 앞에서는 가로수와 화단 안쪽 통로를 따라 걷는다.
-        connect((x1, y1), (x1, bottom + 25), (x2, bottom + 25), (x2, y1))
-        connect((x1, bottom + 25), (x1, y2), (x2, y2), (x2, bottom + 25))
+        connect((x1, y1), (x1, walkway), (x2, walkway), (x2, y1))
+        connect((x1, walkway), (x1, y2), (x2, y2), (x2, walkway))
 
     for left in AVENUE_LEFTS:
         right = left + AVENUE_WIDTH
@@ -119,7 +120,9 @@ class Pedestrian:
                 self.crossing = False
         self.walk_time = self.walk_time + frame_time if moved else 0.0
 
-    def draw(self):
+    def draw(self, in_front=False):
+        if self.city.pedestrian_in_front(self.x, self.y) != in_front:
+            return
         if self.horizontal:
             row = 0
             flip = 'h' if self.direction < 0 else ''

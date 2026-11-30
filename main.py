@@ -6,7 +6,7 @@ from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE,
                   SDL_RenderSetLogicalSize, SDL_GetError)
 import pico2d.pico2d as pico
 import game_world
-from city import City, Building, WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET, ROADSIDE_GAP, overlaps
+from city import City, Building, WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET, ROADSIDE_GAP, BUILDING_FRONT_OFFSET, overlaps
 from player import Player
 from pedestrian import Pedestrian, build_sidewalks
 from pedestrian_art import OUTFITS
@@ -75,8 +75,11 @@ def main():
     for car in cars:
         game_world.add_object(car, 1)
     sidewalks = build_sidewalks(city)
+    pedestrians = []
     for model, start in enumerate(random.sample(list(sidewalks), len(OUTFITS))):
-        game_world.add_object(Pedestrian(city, sidewalks, start, model), 1)
+        pedestrian = Pedestrian(city, sidewalks, start, model)
+        pedestrians.append(pedestrian)
+        game_world.add_object(pedestrian, 1)
 
     # 건물 폭을 기준으로 배치하고 건물 사이 간격을 일정하게 유지한다.
     building_types = (('brick', 70, 129), ('apartment', 96, 145),
@@ -91,7 +94,7 @@ def main():
         selected = [(kind, round(width * width_factors[(block_index + i * 2) % 5]), height)
                     for i, (kind, width, height) in enumerate(selected)]
         gap = 2
-        building_bottom = bottom + 32
+        building_bottom = bottom + BUILDING_FRONT_OFFSET
         height_scale = 0.72
         groups = [(left + 15, right - 15, selected)]
         if count == 4 and top < HEIGHT:
@@ -139,6 +142,8 @@ def main():
                 delivery_complete = True
         clear_canvas()
         game_world.render()
+        for pedestrian in pedestrians:
+            pedestrian.draw(in_front=True)
         player.draw_player_marker()
         draw_rectangle(11, HEIGHT - 43, 211, HEIGHT - 10, 32, 36, 40, 228, filled=True)
         if not delivery_complete:

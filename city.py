@@ -11,6 +11,8 @@ AVENUE_WIDTH = 90
 AVENUE_LEFTS = (120, 595, 1070)
 LONG_BLOCK_SPANS = ((210, 595), (685, 1070))
 ROADSIDE_GAP = 52
+SIDEWALK_PATH_OFFSET = 26
+BUILDING_FRONT_OFFSET = 32
 CROSSWALK_OFFSET = 14
 BLOCK_STEP = BLOCK_HEIGHT + STREET_HEIGHT
 ASSETS = Path(__file__).resolve().parent / 'assets'
@@ -83,11 +85,37 @@ class City:
                         self.parked_trucks.append((box, 'h' if upper else ''))
                     else:
                         self.work_zones.append(box)
+        self.plants = {}
+        for block in self.blocks:
+            self.plants[block] = self.place_plants(block)
         self.parked_truck_image = load_image(str(ASSETS / 'parked_delivery_truck_v1.png'))
         self.parked_truck_clip = (286, 65, 1219, 695)
         self.work_zone_image = load_image(str(ASSETS / 'road_maintenance_v1.png'))
         self.work_zone_clip = (93, 110, 1749, 571)
 
+
+    def place_plants(self, block):
+        left, bottom, right, _ = block
+        plants = []
+        occupied = self.obstacle_draw_boxes[:]
+        # 가로수·화단을 도로 쪽에 모으고, 가게 앞 보행 통로와 모서리는 비워 둔다.
+        for kind, start, half in (('tree', 38, 11), ('flowers', 76, 13)):
+            for preferred in range(left + start, right - 25, 105):
+                for shift in (0, -15, 15, -28, 28):
+                    x = preferred + shift
+                    if not left + 22 + half <= x <= right - 22 - half:
+                        continue
+                    margin = (x - half - 3, bottom + 2, x + half + 3, bottom + 24)
+                    if any(overlaps(margin, box) for box in occupied):
+                        continue
+                    plants.append((kind, x))
+                    occupied.append(margin)
+                    break
+        return plants
+
+    def pedestrian_in_front(self, x, y):
+        return any(left <= x <= right and bottom <= y < bottom + BUILDING_FRONT_OFFSET
+                   for left, bottom, right, _ in self.blocks)
 
     def update(self, frame_time):
         self.signal_elapsed += frame_time
@@ -146,7 +174,8 @@ class City:
                         rectangle((x, bottom + dy, x + 12, min(bottom + dy + 9, bottom + STREET_HEIGHT)), paint)
 
         # 블록 전체는 통행할 수 없는 영역 그대로 두고 돌 보도로 표현한다.
-        for left, bottom, right, top in self.blocks:
+        for block in self.blocks:
+            left, bottom, right, top = block
             rectangle((left, bottom, right, top), (93, 91, 86, 255))
             rectangle((left + 3, bottom + 3, right - 3, top - 3), (166, 158, 141, 255))
             for x in range(left + 24, right - 3, 24):
@@ -156,16 +185,16 @@ class City:
             # 건물 앞 보도와 뒤쪽 건물 부지를 색으로 구분한다.
             rectangle((left + 15, bottom + 29, right - 15, top - 15), (133, 126, 114, 255))
             rectangle((left + 15, bottom + 27, right - 15, bottom + 29), (112, 106, 96, 255))
-            # 보도에 작은 가로수를 일정한 간격으로 둔다. 충돌에는 영향을 주지 않는다.
-            for x in range(left + 42, right - 15, 105):
-                rectangle((x - 10, bottom + 5, x + 10, bottom + 18), (69, 65, 59, 255))
-                rectangle((x - 9, bottom + 7, x + 9, bottom + 17), (201, 190, 169, 255))
-                rectangle((x - 7, bottom + 8, x + 7, bottom + 15), (88, 62, 45, 255))
-                rectangle((x - 5, bottom + 9, x - 2, bottom + 11), (134, 102, 70, 255))
-                rectangle((x + 3, bottom + 12, x + 6, bottom + 14), (120, 91, 63, 255))
-                self.tree.clip_draw(249, 269, 699, 787, x, bottom + 24, 25, 28)
-            for x in range(left + 78, right - 25, 105):
-                self.draw_flowerbed(x, bottom + 16)
+            # 보도를 가로질러 이어지는 보행 공간과 도로 쪽 식재 구역.
+            rectangle((left + 6, bottom + 23, right - 6, bottom + 28), (181, 173, 156, 255))
+            for kind, x in self.plants[block]:
+                if kind == 'tree':
+                    rectangle((x - 9, bottom + 3, x + 9, bottom + 12), (69, 65, 59, 255))
+                    rectangle((x - 8, bottom + 4, x + 8, bottom + 11), (201, 190, 169, 255))
+                    rectangle((x - 6, bottom + 5, x + 6, bottom + 10), (88, 62, 45, 255))
+                    self.tree.clip_draw(249, 269, 699, 787, x, bottom + 13, 21, 22)
+                else:
+                    self.draw_flowerbed(x, bottom + 10)
 
             # 도로와 만나는 보도 가장자리.
             rectangle((left, bottom, right, bottom + 3), (202, 194, 177, 255))
