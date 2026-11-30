@@ -11,12 +11,13 @@ def arrow_height(scale):
     return round(2 * len(ARROW_ROWS) * scale)
 
 
-def draw_arrow(x, tip_y, scale, colors, down=True, *, vertical_stretch=1.0):
+def draw_arrow(x, tip_y, scale, colors, down=True, *, vertical_stretch=1.0, opacity=1.0):
     vertical_scale = scale * vertical_stretch
     margin = round((max(ARROW_ROWS) + 0.5) * scale)
     x = max(margin, min(WIDTH - margin, round(x)))
     bottom = tip_y if down else tip_y - arrow_height(vertical_scale)
-    outline = (15, 25, 38, 255)
+    outline = (15, 25, 38, round(255 * opacity))
+    colors = tuple((red, green, blue, round(alpha * opacity)) for red, green, blue, alpha in colors)
     for row, half_width in enumerate(ARROW_ROWS):
         step = len(ARROW_ROWS) - 1 - row if down else row
         row_bottom = bottom + round(step * 2 * vertical_scale)

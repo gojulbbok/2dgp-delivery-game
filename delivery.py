@@ -52,13 +52,14 @@ class Deliveries:
         self.marker_time = (self.marker_time + frame_time) % 1.4
         self.remaining[:] = [box for box in self.remaining if not overlaps(rider_bounds, box)]
 
-    def draw(self):
+    def draw(self, *, opacity=1.0):
         pulse = (1 + sin(tau * self.marker_time / 1.4)) / 2
+        alpha = round(255 * opacity)
         for left, bottom, right, top in self.remaining:
             draw_rectangle(left, bottom, right, top, 255, 194, 52,
-                           round(45 + 45 * pulse), filled=True)
+                           round((45 + 45 * pulse) * opacity), filled=True)
             # 밝은 이중 테두리로 도로와 목적지 경계를 구분한다.
-            draw_rectangle(left - 1, bottom - 1, right + 1, top + 1, 39, 29, 20, 255)
-            draw_rectangle(left, bottom, right, top, 255, 229, 119, 255)
-            draw_rectangle(left + 1, bottom + 1, right - 1, top - 1, 219, 161, 42, 255)
-            draw_arrow((left + right) / 2, top + 4 + round(5 * pulse), 1.15, YELLOW_ARROW)
+            draw_rectangle(left - 1, bottom - 1, right + 1, top + 1, 39, 29, 20, alpha)
+            draw_rectangle(left, bottom, right, top, 255, 229, 119, alpha)
+            draw_rectangle(left + 1, bottom + 1, right - 1, top - 1, 219, 161, 42, alpha)
+            draw_arrow((left + right) / 2, top + 4 + round(5 * pulse), 1.15, YELLOW_ARROW, opacity=opacity)

@@ -50,10 +50,16 @@ def show_title_screen(city, pedestrians):
         delay(0.001)
 
 
-def play_opening_ride(city, player, pedestrians, diner):
-    ride = OpeningRide(city, player, diner)
+def fade_in(elapsed, start, duration):
+    progress = max(0.0, min(1.0, (elapsed - start) / duration))
+    return progress * progress * (3.0 - 2.0 * progress)
+
+
+def play_opening_ride(ride, pedestrians, deliveries, road_rules):
+    city, player = ride.city, ride.rider
     background_objects = (*city.cars, *pedestrians)
     previous_time = get_time()
+    elapsed = 0.0
     while True:
         for event in get_events():
             if event.type == SDL_QUIT or (event.type == SDL_KEYDOWN and event.key == SDLK_ESCAPE):
@@ -62,11 +68,19 @@ def play_opening_ride(city, player, pedestrians, diner):
         current_time = get_time()
         frame_time = min(current_time - previous_time, 0.05)
         previous_time = current_time
+        elapsed += frame_time
         arrived = ride.update(frame_time, pedestrians)
         if not arrived:
             for obj in background_objects:
                 obj.update(frame_time)
         draw_city_scene(pedestrians)
+        marker_opacity = fade_in(elapsed, 0.26, 1.0)
+        hud_opacity = fade_in(elapsed, 0.12, 1.0)
+        if marker_opacity > 0:
+            deliveries.draw(opacity=marker_opacity)
+        player.draw_player_marker()
+        if hud_opacity > 0:
+            draw_game_hud(player, deliveries, road_rules, opacity=hud_opacity)
         update_canvas()
         if arrived:
             city.resume_street_signals()
@@ -224,12 +238,13 @@ def main():
     departure_diner = next(building for building in buildings
                            if building.kind == 'diner' and building.box[1] == departure_base
                            and building.block_area[0] == LONG_BLOCK_SPANS[-1][0])
-    if not play_opening_ride(city, player, pedestrians, departure_diner):
+    ride = OpeningRide(city, player, departure_diner)
+    deliveries = Deliveries(city, buildings, player.size, start_bounds=player.bounds(*ride.departure))
+    road_rules = RoadRules(city)
+    if not play_opening_ride(ride, pedestrians, deliveries, road_rules):
         close_canvas()
         return
 
-    deliveries = Deliveries(city, buildings, player.size, start_bounds=player.bounds())
-    road_rules = RoadRules(city)
     font = load_font('C:/Windows/Fonts/arial.ttf', 26)
     running = True
     previous_time = get_time()

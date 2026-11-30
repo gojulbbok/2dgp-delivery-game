@@ -15,7 +15,7 @@ class OpeningRide:
         curb_y = diner.box[1] - BUILDING_FRONT_OFFSET
         street = curb_y - STREET_HEIGHT
         diner_x = round((diner.box[0] + diner.box[2]) / 2)
-        departure_y = curb_y - rider.size / 2 - 1
+        self.departure = (diner_x, curb_y - rider.size / 2 - 1)
         entry_x = AVENUE_LEFTS[-1] + AVENUE_WIDTH - 25
         westbound_y = street + STREET_HEIGHT - 20
         # 우측 대로에서 좌회전한 뒤 식당 입구 앞 도로변으로 붙는다.
@@ -23,7 +23,7 @@ class OpeningRide:
             (entry_x, street + 20, self.avenue_green),
             (entry_x - 27, westbound_y - 3, self.left_green),
             (entry_x - 53, westbound_y, self.left_green),
-            (diner_x, departure_y, self.street_green),
+            (*self.departure, self.street_green),
         )
         rider.x, rider.y = entry_x, -32
         rider.face_motion(0, 1)

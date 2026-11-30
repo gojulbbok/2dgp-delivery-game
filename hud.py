@@ -50,14 +50,15 @@ def draw_icon(x, y, rows, color, highlight, paint):
                 paint((left, bottom, left + 2, bottom + 2), highlight if cell == '+' else color)
 
 
-def draw_panel(x, label, value, current, total, palette, icon, continuous=False):
+def draw_panel(x, label, value, current, total, palette, icon, continuous=False, *, opacity=1.0):
     top = HEIGHT - 9
     y = top - 41
 
     def paint(box, color):
         left, bottom, right, box_top = box
         rectangle((x + round((left - x) * HUD_SCALE), top + round((bottom - top) * HUD_SCALE),
-                   x + round((right - x) * HUD_SCALE), top + round((box_top - top) * HUD_SCALE)), color)
+                   x + round((right - x) * HUD_SCALE), top + round((box_top - top) * HUD_SCALE)),
+                  (*color[:3], round(color[3] * opacity)))
     shadow, color, highlight = palette
     paint((x + 3, y - 3, x + PANEL_WIDTH + 3, y + 38), (12, 16, 23, 170))
     paint((x, y, x + PANEL_WIDTH, y + 41), BORDER)
@@ -97,24 +98,25 @@ def draw_panel(x, label, value, current, total, palette, icon, continuous=False)
             paint((start, y + 15, end, y + 17), (73, 83, 96, 255))
 
 
-def draw_game_hud(player, deliveries, road_rules):
+def draw_game_hud(player, deliveries, road_rules, *, opacity=1.0):
     percent = deliveries.completed * 100 // deliveries.total
     package = ('.+++++.', '+++++++', '##++###', '##++###',
                '#######', '#######', '.#####.')
     heart = ('.++..++.', '+##++##+', '########', '########',
              '.######.', '..####..', '...##...')
     draw_panel(10, 'DELIVERY', f'{percent}/100%', deliveries.completed, deliveries.total,
-               GOLD, package)
+               GOLD, package, opacity=opacity)
     banknote = ('.......', '.+++++.', '++###++', '+#++##+', '++###++',
                 '.+++++.', '.......')
     warning = ('...+...', '..+++..', '..+#+..', '.++#++.', '.+++++.',
                '+++#+++', '+++++++')
     panel_step = round(PANEL_WIDTH * HUD_SCALE) + 10
     right = WIDTH - panel_step
-    draw_panel(10 + panel_step, 'CASH', f'$ {deliveries.earned:,}', 0, 0, MINT, banknote)
+    draw_panel(10 + panel_step, 'CASH', f'$ {deliveries.earned:,}', 0, 0,
+               MINT, banknote, opacity=opacity)
     heat = round(road_rules.crime)
     draw_panel(right - panel_step, 'CRIME', f'{heat}/{road_rules.max_crime}',
-               road_rules.crime, road_rules.max_crime, ALERT, warning, continuous=True)
+               road_rules.crime, road_rules.max_crime, ALERT, warning, continuous=True, opacity=opacity)
     draw_panel(right, 'DURABILITY',
                f'{player.durability}/{player.max_durability}',
-               player.durability, player.max_durability, PINK, heart)
+               player.durability, player.max_durability, PINK, heart, opacity=opacity)
