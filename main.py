@@ -6,7 +6,8 @@ from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE,
                   SDL_RenderSetLogicalSize, SDL_GetError)
 import pico2d.pico2d as pico
 import game_world
-from city import City, Building, WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET, ROADSIDE_GAP, BUILDING_FRONT_OFFSET, BLOCK_STEP, LONG_BLOCK_SPANS
+from city import (City, Building, WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET,
+                  BUILDING_FRONT_OFFSET, BLOCK_STEP, LONG_BLOCK_SPANS)
 from player import Player
 from hud import draw_game_hud
 from road_rules import RoadRules
@@ -93,7 +94,6 @@ def main():
         pedestrians.append(pedestrian)
         game_world.add_object(pedestrian, 1)
 
-    # 건물 폭을 기준으로 배치하고 건물 사이 간격을 일정하게 유지한다.
     building_types = (('brick', 70, 129), ('apartment', 96, 145),
                       ('store', 98, 125), ('cafe', 76, 135),
                       ('tall_brick', 76, 150), ('green_store', 98, 137),
@@ -101,22 +101,24 @@ def main():
     diner = ('diner', 110, 81)
     edge_buildings = (('tall_brick', 76, 150), ('warehouse', 68, 150),
                       ('brownstone', 55, 145), ('apartment', 76, 145))
+    gap = 4
+    block_inset = 15
     for block_index, (left, bottom, right, top) in enumerate(city.blocks):
-        gap = 2
+        start = left + block_inset
+        end = right - block_inset
         building_bottom = bottom + BUILDING_FRONT_OFFSET
-        height_scale = 0.72
         if right - left <= 200:
-            # 좁은 블록의 안쪽 경계를 기준으로 두 채를 붙인다. 바깥채는 화면에서 잘린다.
+            # 좁은 블록은 안쪽 경계를 기준으로 두 채를 두며 바깥쪽 건물은 화면에서 잘린다.
             edge_index = (block_index // 4 + (2 if left else 0)) % len(edge_buildings)
             inner = edge_buildings[edge_index]
             outer = edge_buildings[(edge_index + 1) % len(edge_buildings)]
             row_width = inner[1] + outer[1] + gap
             if left == 0:
-                end = right - 15
-                groups = [(end - row_width, end, (outer, inner))]
+                start = end - row_width
+                selected = (outer, inner)
             else:
-                start = left + 15
-                groups = [(start, start + row_width, (inner, outer))]
+                end = start + row_width
+                selected = (inner, outer)
         else:
             selected = [building_types[(block_index * 2 + i) % len(building_types)]
                         for i in range(5)]
@@ -130,27 +132,20 @@ def main():
             width_factors = (0.92, 1.06, 0.97, 1.08, 0.95)
             selected = [(kind, round(width * width_factors[(block_index + i * 2) % 5]), height)
                         for i, (kind, width, height) in enumerate(selected)]
-            groups = [(left + 15, right - 15, selected)]
-            if top < HEIGHT:
-                # 도로변 장애물 앞의 공간은 건물 사이로 비워 둔다.
-                center = (left + right) // 2
-                split = min((2, 3), key=lambda index: max(
-                    sum(width for _, width, _ in selected[:index]),
-                    sum(width for _, width, _ in selected[index:])))
-                groups = [(left + 15, center - ROADSIDE_GAP // 2, selected[:split]),
-                          (center + ROADSIDE_GAP // 2, right - 15, selected[split:])]
 
+        # 간격을 먼저 빼고 남은 폭을 각 건물의 폭에 비례해 나눈다.
+        total_width = sum(width for _, width, _ in selected)
+        available_width = end - start - gap * (len(selected) - 1)
+        width_scale = available_width / total_width
+        height_scale = 0.72 * min(1.0, width_scale)
+        used_width = 0
         placements = []
-        for start, end, buildings in groups:
-            total_width = sum(width for _, width, _ in buildings) + gap * (len(buildings) - 1)
-            scale = min(1.0, (end - start) / total_width)
-            x = start + (end - start - total_width * scale) / 2
-            for kind, width, height in buildings:
-                width *= scale
-                height *= scale * height_scale
-                box = (x, building_bottom, x + width, building_bottom + height)
-                placements.append((kind, box))
-                x += width + gap * scale
+        for index, (kind, width, height) in enumerate(selected):
+            x = start + index * gap + round(used_width * width_scale)
+            used_width += width
+            right_edge = start + index * gap + round(used_width * width_scale)
+            box = (x, building_bottom, right_edge, building_bottom + height * height_scale)
+            placements.append((kind, box))
 
         block_area = (left, building_bottom, right, max(box[3] for _, box in placements))
         for kind, box in placements:
