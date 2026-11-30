@@ -180,9 +180,9 @@ class City:
                 self.draw_signal(left - 6, bottom - 8, 1, horizontal=False,
                                  pedestrian_horizontal=horizontal_walk)
                 self.draw_signal(right + 6, top + 8, -1, horizontal=False,
-                                 pedestrian_horizontal=False)
+                                 pedestrian_horizontal=horizontal_walk)
                 self.draw_signal(left - 6, top + 8, -1, horizontal=True,
-                                 pedestrian_horizontal=True)
+                                 pedestrian_horizontal=horizontal_walk)
                 self.draw_signal(right + 6, bottom - 8, 1, horizontal=True,
                                  pedestrian_horizontal=horizontal_walk)
 

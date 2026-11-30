@@ -1,21 +1,15 @@
-from pico2d import load_image
-from city import ASSETS
+from pedestrian_art import FRAME_COUNT, TILE_HEIGHT, TILE_WIDTH, make_pedestrian_images
 
 
 class Pedestrian:
-    images = {}
-    models = (
-        ('pedestrian_orange_v1.png', (
-            ((215, 867, 95, 284), (561, 867, 151, 288), (946, 867, 146, 284)),
-            ((195, 480, 127, 290), (573, 479, 138, 291), (950, 478, 145, 292)),
-            ((195, 91, 127, 291), (564, 92, 139, 290), (947, 91, 145, 291)),
-        )),
-        ('pedestrian_mint_v1.png', (
-            ((184, 860, 125, 300), (560, 860, 150, 300), (953, 860, 146, 300)),
-            ((178, 479, 127, 299), (567, 479, 138, 299), (968, 479, 135, 299)),
-            ((178, 87, 127, 303), (565, 87, 136, 303), (968, 87, 132, 303)),
-        )),
+    images = []
+    original_clips = (
+        ((215, 867, 95, 284), (561, 867, 151, 288), (946, 867, 146, 284)),
+        ((195, 480, 127, 290), (573, 479, 138, 291), (950, 478, 145, 292)),
+        ((195, 91, 127, 291), (564, 92, 139, 290), (947, 91, 145, 291)),
     )
+
+    extra_side_clips = ((206, 856, 109, 296), (555, 862, 151, 274), (942, 856, 149, 296))
 
     def __init__(self, city, horizontal, lane, start, end, crossing, model, direction, offset):
         self.city = city
@@ -26,14 +20,13 @@ class Pedestrian:
         self.crossing_start, self.crossing_end = crossing
         self.direction = direction
         self.position = start + offset if direction > 0 else end - offset
-        self.speed = 38 + model * 4
+        self.speed = 38 + model % 3 * 3
         self.crossing = False
         self.wait_time = 0.0
         self.walk_time = 0.0
-        filename, self.clips = self.models[model]
-        if filename not in Pedestrian.images:
-            Pedestrian.images[filename] = load_image(str(ASSETS / filename))
-        self.image = Pedestrian.images[filename]
+        if not Pedestrian.images:
+            Pedestrian.images = make_pedestrian_images(self.original_clips, self.extra_side_clips)
+        self.image = Pedestrian.images[model]
 
     def update(self, frame_time):
         if self.wait_time > 0:
@@ -76,8 +69,10 @@ class Pedestrian:
             x, y = self.lane, self.position
             row = 2 if self.direction > 0 else 1
             flip = ''
-        frame = 0 if self.walk_time == 0 else 1 + int(self.walk_time / 0.16) % 2
-        clip = self.clips[row][frame]
-        height = 21
-        width = round(height * clip[2] / clip[3])
-        self.image.clip_composite_draw(*clip, 0, flip, x, y + height / 2, width, height)
+        frame = 0
+        if self.walk_time > 0:
+            duration, count = (0.1, FRAME_COUNT - 1) if self.horizontal else (0.16, 2)
+            frame = 1 + int(self.walk_time / duration) % count
+        clip = (frame * TILE_WIDTH, (2 - row) * TILE_HEIGHT, TILE_WIDTH, TILE_HEIGHT)
+        self.image.clip_composite_draw(*clip, 0, flip, x, y + TILE_HEIGHT / 2,
+                                       TILE_WIDTH, TILE_HEIGHT)
