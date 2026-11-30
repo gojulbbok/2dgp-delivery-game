@@ -34,6 +34,7 @@ class Player:
         self.x, self.y = 140, 115
         self.size = 20
         self.speed = 200
+        self.visible = True
         self.keys = set()
         self.obstacles = obstacles
         self.blocks = blocks
@@ -82,6 +83,16 @@ class Player:
         self.keys.clear()
         self.animate('impact', 0.0)
 
+    def face_motion(self, dx, dy):
+        if dx == 0 and dy == 0:
+            return
+        self.travel_x, self.travel_y = dx, dy
+        if abs(dx) >= abs(dy):
+            self.view = 'side'
+            self.face_dir = 1 if dx > 0 else -1
+        else:
+            self.view = 'rear' if dy > 0 else 'front'
+
     def update(self, frame_time):
         self.invulnerability_time = max(0.0, self.invulnerability_time - frame_time)
         if self.collision_time > 0:
@@ -93,13 +104,7 @@ class Player:
         if dx and dy:
             dx *= 0.7071
             dy *= 0.7071
-        if dx or dy:
-            self.travel_x, self.travel_y = dx, dy
-        if dx:
-            self.view = 'side'
-            self.face_dir = 1 if dx > 0 else -1
-        elif dy:
-            self.view = 'rear' if dy > 0 else 'front'
+        self.face_motion(dx, dy)
         half = self.size / 2
         x = max(half, min(WIDTH - half, self.x + dx * self.speed * frame_time))
         y = max(half, min(HEIGHT - half, self.y + dy * self.speed * frame_time))
@@ -120,7 +125,7 @@ class Player:
         self.animate('drive' if previous != (self.x, self.y) else 'idle', frame_time)
 
     def draw(self):
-        if self.collision_time == 0 and int(self.invulnerability_time * 16) % 2:
+        if not self.visible or (self.collision_time == 0 and int(self.invulnerability_time * 16) % 2):
             return
         clips = self.animation_clips if self.view == 'side' else self.vertical_clips[self.view]
         frames = clips[self.animation]

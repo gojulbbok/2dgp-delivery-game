@@ -48,6 +48,9 @@ class City:
         self.cars = []
         self.signal_phase = 0
         self.signal_elapsed = 0.0
+        self.opening_signal = None
+        self.opening_rider = None
+        self.opening_stop_x = None
         self.tree = load_image(str(ASSETS / 'street_tree_v1.png'))
         SDL_SetTextureBlendMode(self.tree.texture, SDL_BLENDMODE_BLEND)
         self.obstacles = []
@@ -117,21 +120,33 @@ class City:
                    for left, bottom, right, _ in self.blocks)
 
     def update(self, frame_time):
+        if self.opening_signal is not None:
+            return
         self.signal_elapsed += frame_time
         while self.signal_elapsed >= self.signal_phases[self.signal_phase][3]:
             self.signal_elapsed -= self.signal_phases[self.signal_phase][3]
             self.signal_phase = (self.signal_phase + 1) % len(self.signal_phases)
 
     def signal_color(self, horizontal):
-        avenue, street, _, _ = self.signal_phases[self.signal_phase]
+        avenue, street, _, _ = self.opening_signal or self.signal_phases[self.signal_phase]
         return street if horizontal else avenue
 
     def pedestrian_can_enter(self, horizontal, crossing_time):
         remaining = self.signal_phases[self.signal_phase][3] - self.signal_elapsed
-        return self.signal_color(horizontal) == 'green' and remaining >= crossing_time
+        return (self.opening_signal is None and self.signal_color(horizontal) == 'green'
+                and remaining >= crossing_time)
 
     def turn_allowed(self, horizontal, turn):
-        return self.signal_phases[self.signal_phase][2] == (horizontal, turn)
+        phase = self.opening_signal or self.signal_phases[self.signal_phase]
+        return phase[2] == (horizontal, turn)
+
+    def resume_street_signals(self):
+        self.opening_signal = None
+        self.opening_rider = None
+        self.opening_stop_x = None
+        self.signal_phase = next(index for index, phase in enumerate(self.signal_phases)
+                                 if phase[1] == 'green')
+        self.signal_elapsed = 0.0
 
     def stop_lines(self, horizontal, direction):
         starts = AVENUE_LEFTS if horizontal else self.street_bottoms
@@ -291,7 +306,7 @@ class City:
                 rectangle((head - 2, y + 13, head + 3, y + 14), marker)
             else:
                 rectangle((head, y + 13, head + 1, y + 16), marker)
-            if self.signal_color(walk_horizontal) == 'green':
+            if self.pedestrian_can_enter(walk_horizontal, 0):
                 white = (246, 241, 218, 255)
                 for dx, dy in ((0, 21), (0, 19), (0, 18), (-1, 18),
                                (1, 19), (-1, 17), (-2, 16), (1, 16)):
@@ -347,6 +362,7 @@ class Building:
         self.box = box
         self.player = player
         self.block_area = block_area
+        self.kind = kind
         filename, self.clip = Building.sprites[kind]
         if kind not in Building.images:
             image = load_image(str(ASSETS / filename))

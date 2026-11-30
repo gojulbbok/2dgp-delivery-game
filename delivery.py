@@ -9,7 +9,7 @@ from markers import YELLOW_ARROW, draw_arrow
 class Deliveries:
     payout = 1000
 
-    def __init__(self, city, buildings, rider_size, count=5):
+    def __init__(self, city, buildings, rider_size, count=5, *, start_bounds=None):
         self.total = count
         self.marker_time = 0.0
         by_street = {bottom: [] for bottom in city.street_bottoms}
@@ -27,6 +27,8 @@ class Deliveries:
             approach = (x - half, street_bottom + STREET_HEIGHT / 2 - half,
                         x + half, y + half)
             box = (x - 14, y - 7, x + 14, y + 7)
+            if start_bounds is not None and overlaps(box, start_bounds):
+                continue
             if any(overlaps(box, obstacle) or overlaps(approach, obstacle)
                    for obstacle in city.obstacle_draw_boxes):
                 continue

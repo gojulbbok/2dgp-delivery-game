@@ -17,6 +17,7 @@ from pedestrian_art import OUTFITS
 from traffic import Car, TurningCar, POLICE
 from police import PoliceCar, PursuitRoads
 from title_screen import TITLE, draw_title_screen
+from opening_ride import OpeningRide
 import random
 
 
@@ -27,7 +28,7 @@ def draw_city_scene(pedestrians):
         pedestrian.draw(in_front=True)
 
 
-def show_title_screen(city, player, pedestrians):
+def show_title_screen(city, pedestrians):
     preview_objects = (city, *city.cars, *pedestrians)
     previous_time = get_time()
     while True:
@@ -35,10 +36,8 @@ def show_title_screen(city, player, pedestrians):
         frame_time = min(current_time - previous_time, 0.05)
         previous_time = current_time
 
-        # 도시만 움직이고 플레이어는 대기 애니메이션을 재생한다.
         for obj in preview_objects:
             obj.update(frame_time)
-        player.animate('idle', frame_time)
         draw_city_scene(pedestrians)
         draw_title_screen()
         update_canvas()
@@ -48,6 +47,30 @@ def show_title_screen(city, player, pedestrians):
                 return False
             if event.type == SDL_KEYDOWN:
                 return True
+        delay(0.001)
+
+
+def play_opening_ride(city, player, pedestrians, diner):
+    ride = OpeningRide(city, player, diner)
+    background_objects = (*city.cars, *pedestrians)
+    previous_time = get_time()
+    while True:
+        for event in get_events():
+            if event.type == SDL_QUIT or (event.type == SDL_KEYDOWN and event.key == SDLK_ESCAPE):
+                return False
+
+        current_time = get_time()
+        frame_time = min(current_time - previous_time, 0.05)
+        previous_time = current_time
+        arrived = ride.update(frame_time, pedestrians)
+        if not arrived:
+            for obj in background_objects:
+                obj.update(frame_time)
+        draw_city_scene(pedestrians)
+        update_canvas()
+        if arrived:
+            city.resume_street_signals()
+            return True
         delay(0.001)
 
 
@@ -115,6 +138,7 @@ def main():
                         model=(index + 1) % POLICE, city=city))
 
     player = Player(city.obstacles, city.blocks, cars)
+    player.visible = False
     police = [car for car in cars if isinstance(car, PoliceCar)]
     game_world.add_object(city, 0)
     game_world.add_object(player, 1)
@@ -191,11 +215,18 @@ def main():
         for kind, box in placements:
             game_world.add_object(Building(box, player, block_area, kind), 2)
 
-    if not show_title_screen(city, player, pedestrians):
+    if not show_title_screen(city, pedestrians):
         close_canvas()
         return
 
-    deliveries = Deliveries(city, game_world.world[2], player.size)
+    buildings = game_world.world[2]
+    departure_diner = min((building for building in buildings if building.kind == 'diner'),
+                          key=lambda building: building.box[1])
+    if not play_opening_ride(city, player, pedestrians, departure_diner):
+        close_canvas()
+        return
+
+    deliveries = Deliveries(city, buildings, player.size, start_bounds=player.bounds())
     road_rules = RoadRules(city)
     font = load_font('C:/Windows/Fonts/arial.ttf', 26)
     running = True

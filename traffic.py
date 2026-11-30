@@ -1,6 +1,6 @@
 import random
 from pico2d import load_image
-from city import WIDTH, HEIGHT, ASSETS, STREET_CAR_HEIGHT, overlaps
+from city import WIDTH, HEIGHT, ASSETS, STREET_CAR_HEIGHT, STREET_LANE_OFFSET, overlaps
 
 
 POLICE = 3
@@ -52,6 +52,9 @@ class Car:
             stop_lines = self.city.stop_lines(self.horizontal, self.direction)
             if self.city.signal_color(self.horizontal) == 'green':
                 stop_lines = [turn_line] if turn_line is not None else ()
+            if (self.city.opening_stop_x is not None and self.horizontal and self.direction > 0
+                    and self.lane == self.city.street_bottoms[0] + STREET_LANE_OFFSET):
+                stop_lines = (*stop_lines, self.city.opening_stop_x)
             front = position + self.direction * length / 2
             for stop_line in stop_lines:
                 gap = (stop_line - front) * self.direction
@@ -90,6 +93,10 @@ class Car:
             return True
         candidate = (x - width / 2, y - height / 2, x + width / 2, y + height / 2)
         current = self.bounds()
+        if self.city.opening_rider is not None:
+            rider_box = self.city.opening_rider.bounds()
+            if overlaps(candidate, rider_box) and not overlaps(current, rider_box):
+                return False
         # 경찰차가 추격 중이어도 교차 차량과 겹치기 직전에는 양보한다.
         for other in self.city.cars:
             if other is self or not (self.pursuing or other.pursuing):
