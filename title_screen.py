@@ -5,18 +5,20 @@ TITLE = 'CURBSIDE RUSH'
 
 # 5x7 비트맵 글자. 각 행에서 켜진 비트만 사각형으로 그린다.
 GLYPHS = {
+    'A': (14, 17, 17, 31, 17, 17, 17),
     'B': (30, 17, 17, 30, 17, 17, 30),
     'C': (15, 16, 16, 16, 16, 16, 15),
     'D': (30, 17, 17, 17, 17, 17, 30),
     'E': (31, 16, 16, 30, 16, 16, 31),
     'H': (17, 17, 17, 31, 17, 17, 17),
     'I': (31, 4, 4, 4, 4, 4, 31),
+    'K': (17, 18, 20, 24, 20, 18, 17),
     'N': (17, 25, 25, 21, 19, 19, 17),
     'P': (30, 17, 17, 30, 16, 16, 16),
     'R': (30, 17, 17, 30, 20, 18, 17),
     'S': (15, 16, 16, 14, 1, 1, 30),
-    'T': (31, 4, 4, 4, 4, 4, 4),
     'U': (17, 17, 17, 17, 17, 17, 14),
+    'Y': (17, 17, 10, 4, 4, 4, 4),
     ' ': (0, 0, 0, 0, 0, 0, 0),
 }
 
@@ -56,26 +58,15 @@ def draw_title_word(word, bottom, pixel, colors, side_color):
 
 
 def draw_title_screen():
-    rectangle((0, 0, WIDTH, HEIGHT), (8, 18, 35, 175))
-    # 중심 패널의 외곽 모서리를 한 단계 잘라 픽셀 테두리를 만든다.
-    rectangle((318, 115, 970, 588), (6, 10, 17, 210))
-    rectangle((308, 134, 972, 578), (66, 102, 119, 255))
-    rectangle((318, 124, 962, 588), (66, 102, 119, 255))
-    rectangle((312, 136, 968, 576), (12, 26, 43, 241))
-    rectangle((320, 128, 960, 584), (12, 26, 43, 255))
-    rectangle((333, 561, 947, 564), (38, 65, 83, 255))
+    rectangle((0, 0, WIDTH, HEIGHT), (12, 23, 40, 124))
 
     top_word, bottom_word = TITLE.split()
     draw_title_word(top_word, 437, 12, GOLD_ROWS, AMBER)
     draw_title_word(bottom_word, 252, 20, BLUE_ROWS, TEAL)
 
-    # 차선 표시를 닮은 짧은 선으로 양쪽 여백의 균형을 맞춘다.
-    for x in (343, 375, 877, 909):
-        rectangle((x, 310, x + 24, 314), (43, 84, 104, 255))
-
-    rectangle((499, 148, 785, 206), INK)
-    rectangle((494, 154, 786, 211), (35, 108, 126, 255))
-    rectangle((497, 159, 783, 208), (40, 74, 91, 255))
-    rectangle((497, 205, 783, 208), (77, 131, 144, 255))
-    for x, y, _ in centered_letters('PRESS ENTER', 172, 3):
-        rectangle((x, y, x + 3, y + 3), (229, 250, 250, 255))
+    pixel = 3
+    prompt = list(centered_letters('PRESS ANY KEY', 172, pixel))
+    for x, y, _ in prompt:
+        rectangle((x - 1, y - 2, x + pixel + 1, y + pixel + 1), INK)
+    for x, y, _ in prompt:
+        rectangle((x, y, x + pixel, y + pixel), (255, 255, 255, 255))

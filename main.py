@@ -1,6 +1,6 @@
 from pico2d import (open_canvas, close_canvas, clear_canvas, update_canvas,
                     get_events, get_time, delay, load_font)
-from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE, SDLK_RETURN, SDLK_KP_ENTER,
+from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE,
                   SDL_SetRenderDrawBlendMode, SDL_BLENDMODE_BLEND,
                   SDL_SetWindowFullscreen, SDL_SetWindowTitle, SDL_WINDOW_FULLSCREEN_DESKTOP,
                   SDL_RenderSetLogicalSize, SDL_GetError)
@@ -31,10 +31,7 @@ def show_title_screen():
             if event.type == SDL_QUIT:
                 return False
             if event.type == SDL_KEYDOWN:
-                if event.key == SDLK_ESCAPE:
-                    return False
-                if event.key in (SDLK_RETURN, SDLK_KP_ENTER):
-                    return True
+                return True
         delay(0.001)
 
 
