@@ -4,6 +4,8 @@ from city import WIDTH, HEIGHT, ASSETS, overlaps
 
 
 class Player:
+    visual_scale = 1.1
+
     def __init__(self, obstacles, blocks, cars=None):
         self.x, self.y = 140, 115
         self.size = 20
@@ -60,24 +62,29 @@ class Player:
         if self.collision_time:
             draw_rectangle(*self.bounds(), 250, 90, 85, 255, filled=True)
         flip = 'h' if self.face_dir < 0 else ''
-        self.image.composite_draw(0, flip, self.x, self.y, 32, 24)
+        width = round(32 * self.visual_scale)
+        height = round(24 * self.visual_scale)
+        self.image.composite_draw(0, flip, self.x, self.y, width, height)
 
     def draw_player_marker(self):
         # 2픽셀 단위로 그린 화살표는 건물 위에서도 또렷하게 보인다.
         silhouette = (5, 5, 5, 5, 5, 5, 13, 11, 9, 7, 5, 3, 1)
-        marker_height = 2 * len(silhouette)
-        x = max(14, min(WIDTH - 14, round(self.x)))
+        scale = self.visual_scale
+        marker_height = round(2 * len(silhouette) * scale)
+        margin = round((max(silhouette) + 0.5) * scale)
+        x = max(margin, min(WIDTH - margin, round(self.x)))
         y = round(self.y)
         above = y + 18 + marker_height <= HEIGHT
         bottom = y + 18 if above else y - 18 - marker_height
         outline = (15, 25, 38, 255)
         for row, half_width in enumerate(silhouette):
             step = len(silhouette) - 1 - row if above else row
-            row_bottom = bottom + step * 2
-            draw_rectangle(x - half_width, row_bottom, x + half_width + 1,
-                           row_bottom + 2, *outline, filled=True)
+            row_bottom = bottom + round(step * 2 * scale)
+            row_top = bottom + round((step + 1) * 2 * scale)
+            outer = round((half_width + 0.5) * scale)
+            draw_rectangle(x - outer, row_bottom, x + outer, row_top, *outline, filled=True)
             if 0 < row < len(silhouette) - 1:
                 inner = min(half_width - 1, silhouette[row - 1], silhouette[row + 1])
                 color = (162, 245, 249, 255) if row < 5 else (51, 210, 231, 255)
-                draw_rectangle(x - inner, row_bottom, x + inner + 1,
-                               row_bottom + 2, *color, filled=True)
+                inner = round((inner + 0.5) * scale)
+                draw_rectangle(x - inner, row_bottom, x + inner, row_top, *color, filled=True)
