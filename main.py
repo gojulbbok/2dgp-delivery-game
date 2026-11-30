@@ -99,23 +99,37 @@ def main():
                       ('tall_brick', 76, 150), ('green_store', 98, 137),
                       ('brownstone', 55, 145), ('diner', 110, 81),
                       ('warehouse', 68, 150))
+    edge_buildings = (('tall_brick', 76, 150), ('warehouse', 68, 150),
+                      ('brownstone', 55, 145), ('apartment', 76, 145))
     for block_index, (left, bottom, right, top) in enumerate(city.blocks):
-        count = 4 if right - left > 200 else 1
-        selected = [building_types[(block_index * 2 + i) % len(building_types)]
-                    for i in range(count)]
-        # 같은 건물도 블록과 위치에 따라 폭이 조금씩 다르다.
-        width_factors = (0.92, 1.06, 0.97, 1.08, 0.95)
-        selected = [(kind, round(width * width_factors[(block_index + i * 2) % 5]), height)
-                    for i, (kind, width, height) in enumerate(selected)]
         gap = 2
         building_bottom = bottom + BUILDING_FRONT_OFFSET
         height_scale = 0.72
-        groups = [(left + 15, right - 15, selected)]
-        if count == 4 and top < HEIGHT:
-            # 아래쪽 도로변 장애물 앞은 건물 사이로 보이도록 비워 둔다.
-            center = (left + right) // 2
-            groups = [(left + 15, center - ROADSIDE_GAP // 2, selected[:2]),
-                      (center + ROADSIDE_GAP // 2, right - 15, selected[2:])]
+        if right - left <= 200:
+            # 좁은 블록의 안쪽 경계를 기준으로 두 채를 붙인다. 바깥채는 화면에서 잘린다.
+            edge_index = (block_index // 4 + (2 if left else 0)) % len(edge_buildings)
+            inner = edge_buildings[edge_index]
+            outer = edge_buildings[(edge_index + 1) % len(edge_buildings)]
+            row_width = inner[1] + outer[1] + gap
+            if left == 0:
+                end = right - 15
+                groups = [(end - row_width, end, (outer, inner))]
+            else:
+                start = left + 15
+                groups = [(start, start + row_width, (inner, outer))]
+        else:
+            selected = [building_types[(block_index * 2 + i) % len(building_types)]
+                        for i in range(4)]
+            # 같은 건물도 블록과 위치에 따라 폭이 조금씩 다르다.
+            width_factors = (0.92, 1.06, 0.97, 1.08, 0.95)
+            selected = [(kind, round(width * width_factors[(block_index + i * 2) % 5]), height)
+                        for i, (kind, width, height) in enumerate(selected)]
+            groups = [(left + 15, right - 15, selected)]
+            if top < HEIGHT:
+                # 도로변 장애물 앞의 공간은 건물 사이로 비워 둔다.
+                center = (left + right) // 2
+                groups = [(left + 15, center - ROADSIDE_GAP // 2, selected[:2]),
+                          (center + ROADSIDE_GAP // 2, right - 15, selected[2:])]
 
         placements = []
         for start, end, buildings in groups:

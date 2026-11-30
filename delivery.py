@@ -2,7 +2,7 @@ from math import sin, tau
 from random import choice, sample
 
 from pico2d import draw_rectangle
-from city import BUILDING_FRONT_OFFSET, STREET_HEIGHT, overlaps
+from city import BUILDING_FRONT_OFFSET, STREET_HEIGHT, WIDTH, overlaps
 from markers import YELLOW_ARROW, draw_arrow
 
 
@@ -16,6 +16,8 @@ class Deliveries:
         half = rider_size / 2
         for building in buildings:
             left, base, right, _ = building.box
+            if left < 0 or right > WIDTH:
+                continue
             curb = base - BUILDING_FRONT_OFFSET
             street_bottom = curb - STREET_HEIGHT
             if street_bottom not in by_street:
