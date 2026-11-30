@@ -20,10 +20,26 @@ from title_screen import TITLE, draw_title_screen
 import random
 
 
-def show_title_screen():
+def draw_city_scene(pedestrians):
+    clear_canvas()
+    game_world.render()
+    for pedestrian in pedestrians:
+        pedestrian.draw(in_front=True)
+
+
+def show_title_screen(city, player, pedestrians):
+    preview_objects = (city, *city.cars, *pedestrians)
+    previous_time = get_time()
     while True:
-        clear_canvas()
-        game_world.render()
+        current_time = get_time()
+        frame_time = min(current_time - previous_time, 0.05)
+        previous_time = current_time
+
+        # 도시만 움직이고 플레이어는 대기 애니메이션을 재생한다.
+        for obj in preview_objects:
+            obj.update(frame_time)
+        player.animate('idle', frame_time)
+        draw_city_scene(pedestrians)
         draw_title_screen()
         update_canvas()
 
@@ -175,14 +191,13 @@ def main():
         for kind, box in placements:
             game_world.add_object(Building(box, player, block_area, kind), 2)
 
-    deliveries = Deliveries(city, game_world.world[2], player.size)
-    road_rules = RoadRules(city)
-    font = load_font('C:/Windows/Fonts/arial.ttf', 26)
-
-    if not show_title_screen():
+    if not show_title_screen(city, player, pedestrians):
         close_canvas()
         return
 
+    deliveries = Deliveries(city, game_world.world[2], player.size)
+    road_rules = RoadRules(city)
+    font = load_font('C:/Windows/Fonts/arial.ttf', 26)
     running = True
     previous_time = get_time()
     while running:
@@ -200,10 +215,7 @@ def main():
         for car in police:
             car.respond(player, road_rules.crime)
         deliveries.update(player.bounds(), frame_time)
-        clear_canvas()
-        game_world.render()
-        for pedestrian in pedestrians:
-            pedestrian.draw(in_front=True)
+        draw_city_scene(pedestrians)
         deliveries.draw()
         player.draw_player_marker()
         draw_game_hud(player, deliveries, road_rules)
