@@ -6,6 +6,7 @@ from markers import BLUE_ARROW, arrow_height, draw_arrow
 
 class Player:
     visual_scale = 0.99
+    max_durability = 3
     collision_duration = 0.5
     invulnerability_duration = 1.5
     frame_duration = {'idle': 0.24, 'drive': 0.09, 'impact': collision_duration / 3}
@@ -37,6 +38,7 @@ class Player:
         self.obstacles = obstacles
         self.blocks = blocks
         self.cars = cars if cars is not None else []
+        self.durability = self.max_durability
         self.collision_time = 0
         self.invulnerability_time = 0.0
         self.images = {
@@ -95,6 +97,7 @@ class Player:
         hit_obstacle = any(overlaps(self.bounds(x, y), obstacle) for obstacle in self.obstacles)
         hit_car = any(overlaps(self.bounds(x, y), car.bounds()) for car in self.cars)
         if self.invulnerability_time == 0 and (hit_obstacle or hit_car):
+            self.durability = max(0, self.durability - 1)
             self.collision_time = self.collision_duration
             self.invulnerability_time = self.invulnerability_duration
             self.keys.clear()

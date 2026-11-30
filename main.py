@@ -1,5 +1,5 @@
 from pico2d import (open_canvas, close_canvas, clear_canvas, update_canvas,
-                    get_events, get_time, delay, draw_rectangle, load_font)
+                    get_events, get_time, delay, load_font)
 from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE,
                   SDL_SetRenderDrawBlendMode, SDL_BLENDMODE_BLEND,
                   SDL_SetWindowFullscreen, SDL_WINDOW_FULLSCREEN_DESKTOP,
@@ -8,6 +8,7 @@ import pico2d.pico2d as pico
 import game_world
 from city import City, Building, WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET, ROADSIDE_GAP, BUILDING_FRONT_OFFSET
 from player import Player
+from hud import draw_game_hud
 from delivery import Deliveries
 from pedestrian import Pedestrian, build_sidewalks
 from pedestrian_art import OUTFITS
@@ -142,9 +143,7 @@ def main():
             pedestrian.draw(in_front=True)
         deliveries.draw()
         player.draw_player_marker()
-        draw_rectangle(11, HEIGHT - 43, 211, HEIGHT - 10, 32, 36, 40, 228, filled=True)
-        font.draw(20, HEIGHT - 35, f'Deliveries: {deliveries.completed} / {deliveries.total}',
-                  (255, 255, 255))
+        draw_game_hud(player, deliveries)
         if not deliveries.remaining:
             font.draw(WIDTH // 2 - 140, HEIGHT // 2, 'All deliveries complete!', (255, 255, 0))
         update_canvas()
