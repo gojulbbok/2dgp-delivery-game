@@ -14,6 +14,7 @@ from delivery import Deliveries
 from pedestrian import Pedestrian, build_sidewalks
 from pedestrian_art import OUTFITS
 from traffic import Car, TurningCar, POLICE
+from police import PoliceCar, PursuitRoads
 import random
 
 
@@ -28,8 +29,9 @@ def main():
     SDL_SetRenderDrawBlendMode(pico.renderer, SDL_BLENDMODE_BLEND)
     city = City()
     cars = city.cars
+    pursuit_roads = PursuitRoads(city)
     avenue_lanes = (145, 185, 620, 660, 1095, 1135)
-    avenue_models = (0, 1, 2, POLICE, POLICE, 0)
+    avenue_models = (POLICE, 1, 2, POLICE, 1, 0)
     lane_offset = STREET_LANE_OFFSET
     for x, model in zip(avenue_lanes, avenue_models):
         direction = 1 if x in (185, 660, 1135) else -1
@@ -43,12 +45,15 @@ def main():
             cars.append(TurningCar(x, direction, road + STREET_HEIGHT + 65, horizontal=False,
                                    model=model, city=city, turn='left', junction=2,
                                    exit_lane=road + lane_offset))
+        elif model == POLICE:
+            cars.append(PoliceCar(x, direction, random.randint(300, HEIGHT - 30),
+                                  pursuit_roads, city=city))
         else:
             cars.append(Car(x, direction, random.randint(300, HEIGHT - 30),
                             model=model, city=city))
 
     street_lanes = ((lane_offset, 1), (STREET_HEIGHT - lane_offset, -1))
-    street_models = ((0, 2), (1, POLICE), (2, 0), (POLICE, 1))
+    street_models = ((0, 2), (1, POLICE), (2, 0), (0, 1))
     for row, (road_bottom, models) in enumerate(zip(city.street_bottoms, street_models)):
         for (offset, direction), model in zip(street_lanes, models):
             y = road_bottom + offset
@@ -58,6 +63,9 @@ def main():
             elif row == 3 and direction == -1:
                 cars.append(TurningCar(765, direction, y, horizontal=True, model=model,
                                        city=city, turn='right', junction=1, exit_lane=660))
+            elif model == POLICE:
+                cars.append(PoliceCar(random.randint(350, WIDTH - 30), direction, y,
+                                      pursuit_roads, horizontal=True, city=city))
             else:
                 cars.append(Car(random.randint(350, WIDTH - 30), direction,
                                 y, horizontal=True, model=model, city=city))
@@ -70,9 +78,10 @@ def main():
             x = lead.x
             y = max((344, 664), key=lambda candidate: abs(candidate - lead.y))
         cars.append(Car(x, lead.direction, y, horizontal=lead.horizontal,
-                        model=(index + 1) % (POLICE + 1), city=city))
+                        model=(index + 1) % POLICE, city=city))
 
     player = Player(city.obstacles, city.blocks, cars)
+    police = [car for car in cars if isinstance(car, PoliceCar)]
     game_world.add_object(city, 0)
     game_world.add_object(player, 1)
     for car in cars:
@@ -140,6 +149,8 @@ def main():
         previous_position = player.x, player.y
         game_world.update(frame_time)
         road_rules.update(player, previous_position, pedestrians, frame_time)
+        for car in police:
+            car.respond(player, road_rules.crime)
         deliveries.update(player.bounds(), frame_time)
         clear_canvas()
         game_world.render()

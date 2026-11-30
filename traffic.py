@@ -1,6 +1,6 @@
 import random
 from pico2d import load_image
-from city import WIDTH, HEIGHT, ASSETS, STREET_CAR_HEIGHT
+from city import WIDTH, HEIGHT, ASSETS, STREET_CAR_HEIGHT, overlaps
 
 
 POLICE = 3
@@ -8,6 +8,7 @@ POLICE = 3
 
 class Car:
     images = {}
+    pursuing = False
     # 행은 옆면·앞면·뒷면, 열은 택시·승용차·밴이다.
     clips = (
         ((16, 947, 381, 186), (429, 947, 395, 158), (857, 947, 379, 186)),
@@ -77,13 +78,26 @@ class Car:
             if self.reenter():
                 return True
             position = -length
-        if self.horizontal:
-            self.x = position
-            if self.city:
-                self.y = self.city.street_lane_y(position, self.lane, self.direction, length / 2)
-        else:
-            self.y = position
+        x, y = (position, self.y) if self.horizontal else (self.x, position)
+        if self.city and self.horizontal:
+            y = self.city.street_lane_y(x, self.lane, self.direction, length / 2)
+        if self.emergency_space_clear(x, y, self.width, self.height):
+            self.x, self.y = x, y
         return False
+
+    def emergency_space_clear(self, x, y, width, height):
+        if not self.city:
+            return True
+        candidate = (x - width / 2, y - height / 2, x + width / 2, y + height / 2)
+        current = self.bounds()
+        # 경찰차가 추격 중이어도 교차 차량과 겹치기 직전에는 양보한다.
+        for other in self.city.cars:
+            if other is self or not (self.pursuing or other.pursuing):
+                continue
+            other_box = other.bounds()
+            if overlaps(candidate, other_box) and not overlaps(current, other_box):
+                return False
+        return True
 
     def reenter(self):
         return self.enter_lane(self.horizontal, self.direction, self.lane)
