@@ -1,4 +1,53 @@
+from collections import deque
+from random import choice
+
+from city import AVENUE_LEFTS, AVENUE_WIDTH, STREET_HEIGHT
 from pedestrian_art import FRAME_COUNT, TILE_HEIGHT, TILE_WIDTH, make_pedestrian_images
+
+
+def build_sidewalks(city):
+    paths = {}
+
+    def connect(*points, crosswalk=False):
+        for a, b in zip(points, points[1:]):
+            paths.setdefault(a, {})[b] = crosswalk
+            paths.setdefault(b, {})[a] = crosswalk
+
+    for left, bottom, right, top in city.blocks:
+        x1, x2 = left + 8, right - 8
+        y1, y2 = bottom + 8, top - 8
+        # 건물 앞에서는 가로수와 화단 안쪽 통로를 따라 걷는다.
+        connect((x1, y1), (x1, bottom + 25), (x2, bottom + 25), (x2, y1))
+        connect((x1, bottom + 25), (x1, y2), (x2, y2), (x2, bottom + 25))
+
+    for left in AVENUE_LEFTS:
+        right = left + AVENUE_WIDTH
+        for bottom in city.street_bottoms:
+            top = bottom + STREET_HEIGHT
+            for y in (bottom - 8, top + 8):
+                connect((left - 8, y), (right + 8, y), crosswalk=True)
+            for x in (left - 8, right + 8):
+                connect((x, bottom - 8), (x, top + 8), crosswalk=True)
+    return paths
+
+
+def find_route(paths, start, destination):
+    # 폭 우선 탐색으로 목적지까지 갈 수 있는 보도와 횡단보도를 찾는다.
+    parents = {start: None}
+    pending = deque([start])
+    while pending:
+        node = pending.popleft()
+        if node == destination:
+            route = deque()
+            while node != start:
+                route.appendleft(node)
+                node = parents[node]
+            return route
+        for next_node in paths[node]:
+            if next_node not in parents:
+                parents[next_node] = node
+                pending.append(next_node)
+    raise ValueError('Pedestrian destination is not connected')
 
 
 class Pedestrian:
@@ -11,62 +60,70 @@ class Pedestrian:
 
     extra_side_clips = ((206, 856, 109, 296), (555, 862, 151, 274), (942, 856, 149, 296))
 
-    def __init__(self, city, horizontal, lane, start, end, crossing, model, direction, offset):
+    def __init__(self, city, paths, start, model):
         self.city = city
-        self.horizontal = horizontal
-        self.lane = lane
-        self.start = start
-        self.end = end
-        self.crossing_start, self.crossing_end = crossing
-        self.direction = direction
-        self.position = start + offset if direction > 0 else end - offset
+        self.paths = paths
+        self.node = start
+        self.x, self.y = start
+        self.horizontal = True
+        self.direction = 1
         self.speed = 38 + model % 3 * 3
         self.crossing = False
-        self.wait_time = 0.0
         self.walk_time = 0.0
+        self.route = deque()
+        self.choose_route()
         if not Pedestrian.images:
             Pedestrian.images = make_pedestrian_images(self.original_clips, self.extra_side_clips)
         self.image = Pedestrian.images[model]
 
+    def choose_route(self):
+        # 목적지는 적어도 한 블록 이상 떨어진 보도에서 고른다.
+        x, y = self.node
+        destinations = [point for point in self.paths
+                        if abs(point[0] - x) + abs(point[1] - y) >= 220]
+        self.route = find_route(self.paths, self.node, choice(destinations))
+
     def update(self, frame_time):
-        if self.wait_time > 0:
-            self.wait_time = max(0.0, self.wait_time - frame_time)
-            return
+        remaining = self.speed * frame_time
+        moved = False
+        while remaining > 0:
+            if not self.route:
+                self.choose_route()
 
-        direction = self.direction
-        entry, exit = self.crossing_start, self.crossing_end
-        if direction < 0:
-            entry, exit = exit, entry
-        destination = self.end if direction > 0 else self.start
-        distance = min(self.speed * frame_time, abs(destination - self.position))
-        candidate = self.position + direction * distance
+            target = self.route[0]
+            horizontal = target[1] == self.node[1]
+            start = self.node[0] if horizontal else self.node[1]
+            end = target[0] if horizontal else target[1]
+            position = self.x if horizontal else self.y
+            self.horizontal = horizontal
+            self.direction = 1 if end > start else -1
 
-        # 신호가 꺼지기 전에 건널 시간이 있을 때만 보도에서 출발한다.
-        approaching = not self.crossing and (entry - self.position) * direction >= 0
-        if approaching and (candidate - entry) * direction >= 0:
-            crossing_time = abs(exit - entry) / self.speed
-            if self.city.pedestrian_can_enter(self.horizontal, crossing_time):
+            if self.paths[self.node][target] and not self.crossing:
+                crossing_time = abs(end - start) / self.speed
+                if not self.city.pedestrian_can_enter(horizontal, crossing_time):
+                    break
                 self.crossing = True
+
+            distance = abs(end - position)
+            travel = min(remaining, distance)
+            position = end if travel == distance else position + self.direction * travel
+            if horizontal:
+                self.x = position
             else:
-                candidate = entry
+                self.y = position
+            moved = moved or travel > 0
+            remaining -= travel
 
-        if self.crossing and (candidate - exit) * direction >= 0:
-            self.crossing = False
-
-        self.walk_time = self.walk_time + frame_time if candidate != self.position else 0.0
-        self.position = candidate
-        if self.position == destination:
-            self.direction = -direction
-            self.wait_time = 0.45
-            self.walk_time = 0.0
+            if position == end:
+                self.node = self.route.popleft()
+                self.crossing = False
+        self.walk_time = self.walk_time + frame_time if moved else 0.0
 
     def draw(self):
         if self.horizontal:
-            x, y = self.position, self.lane
             row = 0
             flip = 'h' if self.direction < 0 else ''
         else:
-            x, y = self.lane, self.position
             row = 2 if self.direction > 0 else 1
             flip = ''
         frame = 0
@@ -74,5 +131,5 @@ class Pedestrian:
             duration, count = (0.1, FRAME_COUNT - 1) if self.horizontal else (0.16, 2)
             frame = 1 + int(self.walk_time / duration) % count
         clip = (frame * TILE_WIDTH, (2 - row) * TILE_HEIGHT, TILE_WIDTH, TILE_HEIGHT)
-        self.image.clip_composite_draw(*clip, 0, flip, x, y + TILE_HEIGHT / 2,
+        self.image.clip_composite_draw(*clip, 0, flip, self.x, self.y + TILE_HEIGHT / 2,
                                        TILE_WIDTH, TILE_HEIGHT)

@@ -6,9 +6,9 @@ from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE,
                   SDL_RenderSetLogicalSize, SDL_GetError)
 import pico2d.pico2d as pico
 import game_world
-from city import City, Building, WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET, ROADSIDE_GAP, AVENUE_LEFTS, AVENUE_WIDTH, overlaps
+from city import City, Building, WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET, ROADSIDE_GAP, overlaps
 from player import Player
-from pedestrian import Pedestrian
+from pedestrian import Pedestrian, build_sidewalks
 from pedestrian_art import OUTFITS
 from traffic import Car, TurningCar, POLICE
 import random
@@ -74,26 +74,9 @@ def main():
     game_world.add_object(player, 1)
     for car in cars:
         game_world.add_object(car, 1)
-    # 교차로 양쪽 횡단보도에 보행자를 한 명씩 배치한다.
-    for row, bottom in enumerate(city.street_bottoms):
-        top = bottom + STREET_HEIGHT
-        for col, left in enumerate(AVENUE_LEFTS):
-            right = left + AVENUE_WIDTH
-            horizontal = (row + col) % 2 == 0
-            lanes = (bottom - 8, top + 8) if horizontal else (left - 8, right + 8)
-            for side, lane in enumerate(lanes):
-                direction = 1 if (row + col * 2 + side) % 3 else -1
-                model = ((row * len(AVENUE_LEFTS) + col) * len(lanes) + side) % len(OUTFITS)
-                offset = 4 + (row * 3 + col * 5 + side * 6) % 14
-                if horizontal:
-                    start, end = left - 30, right + 30
-                    crossing = (left - 8, right + 8)
-                else:
-                    start, end = bottom - 30, top + 30
-                    crossing = (bottom - 8, top + 8)
-                pedestrian = Pedestrian(city, horizontal, lane, start, end, crossing,
-                                        model, direction, offset)
-                game_world.add_object(pedestrian, 1)
+    sidewalks = build_sidewalks(city)
+    for model, start in enumerate(random.sample(list(sidewalks), len(OUTFITS))):
+        game_world.add_object(Pedestrian(city, sidewalks, start, model), 1)
 
     # 건물 폭을 기준으로 배치하고 건물 사이 간격을 일정하게 유지한다.
     building_types = (('brick', 70, 129), ('apartment', 96, 145),

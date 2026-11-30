@@ -171,20 +171,15 @@ class City:
             rectangle((left, bottom, right, bottom + 3), (202, 194, 177, 255))
             rectangle((left, top - 3, right, top), (113, 109, 100, 255))
 
-        # 보행자가 이용하는 횡단보도 양끝의 보행 신호를 맞춘다.
-        for col, left in enumerate(AVENUE_LEFTS):
-            for row, bottom in enumerate(self.street_bottoms):
+        # 교차로의 네 모서리에서 가로·세로 보행 신호를 함께 표시한다.
+        for left in AVENUE_LEFTS:
+            for bottom in self.street_bottoms:
                 right = left + AVENUE_WIDTH
                 top = bottom + STREET_HEIGHT
-                horizontal_walk = (row + col) % 2 == 0
-                self.draw_signal(left - 6, bottom - 8, 1, horizontal=False,
-                                 pedestrian_horizontal=horizontal_walk)
-                self.draw_signal(right + 6, top + 8, -1, horizontal=False,
-                                 pedestrian_horizontal=horizontal_walk)
-                self.draw_signal(left - 6, top + 8, -1, horizontal=True,
-                                 pedestrian_horizontal=horizontal_walk)
-                self.draw_signal(right + 6, bottom - 8, 1, horizontal=True,
-                                 pedestrian_horizontal=horizontal_walk)
+                self.draw_signal(left - 6, bottom - 8, 1, horizontal=False)
+                self.draw_signal(right + 6, top + 8, -1, horizontal=False)
+                self.draw_signal(left - 6, top + 8, -1, horizontal=True)
+                self.draw_signal(right + 6, bottom - 8, 1, horizontal=True)
 
         # 차량이 멈추는 위치를 진행 방향별로 표시한다.
         stop_paint = (183, 181, 171, 255)
@@ -248,24 +243,30 @@ class City:
             rectangle((x + dx, y + dy + 1, x + dx + 1, y + dy + 2),
                       (255, 231, 190, 255))
 
-    def draw_signal(self, x, y, toward_road, horizontal, pedestrian_horizontal):
+    def draw_signal(self, x, y, toward_road, horizontal):
         dark = (34, 37, 38, 255)
         rectangle((x - 3, y, x + 4, y + 3), dark)
         rectangle((x - 1, y + 2, x + 2, y + 37), (73, 79, 78, 255))
         rectangle((x, y + 4, x + 1, y + 37), (140, 146, 137, 255))
 
-        # 차량 흐름과 나란히 건널 때에만 보행 신호를 표시한다.
         signal = self.signal_color(horizontal)
-        rectangle((x - 4, y + 12, x + 5, y + 24), dark)
-        if self.signal_color(pedestrian_horizontal) == 'green':
-            white = (246, 241, 218, 255)
-            for dx, dy in ((0, 21), (0, 19), (0, 18), (-1, 18),
-                           (1, 19), (-1, 17), (-2, 16), (1, 16)):
-                rectangle((x + dx, y + dy, x + dx + 1, y + dy + 1), white)
-        else:
-            red = (239, 97, 75, 255)
-            rectangle((x - 1, y + 17, x + 2, y + 20), red)
-            rectangle((x, y + 20, x + 2, y + 22), red)
+        for offset, walk_horizontal in ((-5, True), (5, False)):
+            head = x + offset
+            rectangle((head - 4, y + 12, head + 5, y + 24), dark)
+            marker = (139, 156, 157, 255)
+            if walk_horizontal:
+                rectangle((head - 2, y + 13, head + 3, y + 14), marker)
+            else:
+                rectangle((head, y + 13, head + 1, y + 16), marker)
+            if self.signal_color(walk_horizontal) == 'green':
+                white = (246, 241, 218, 255)
+                for dx, dy in ((0, 21), (0, 19), (0, 18), (-1, 18),
+                               (1, 19), (-1, 17), (-2, 16), (1, 16)):
+                    rectangle((head + dx, y + dy, head + dx + 1, y + dy + 1), white)
+            else:
+                red = (239, 97, 75, 255)
+                rectangle((head - 1, y + 17, head + 2, y + 20), red)
+                rectangle((head, y + 20, head + 2, y + 22), red)
 
         # 차도 쪽으로 뻗은 팔에 차량용 3색 신호를 단다.
         head_x = x + toward_road * 11
