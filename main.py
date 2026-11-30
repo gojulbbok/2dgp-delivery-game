@@ -1,8 +1,8 @@
 from pico2d import (open_canvas, close_canvas, clear_canvas, update_canvas,
                     get_events, get_time, delay, load_font)
-from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE,
+from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE, SDLK_RETURN, SDLK_KP_ENTER,
                   SDL_SetRenderDrawBlendMode, SDL_BLENDMODE_BLEND,
-                  SDL_SetWindowFullscreen, SDL_WINDOW_FULLSCREEN_DESKTOP,
+                  SDL_SetWindowFullscreen, SDL_SetWindowTitle, SDL_WINDOW_FULLSCREEN_DESKTOP,
                   SDL_RenderSetLogicalSize, SDL_GetError)
 import pico2d.pico2d as pico
 import game_world
@@ -16,11 +16,31 @@ from pedestrian import Pedestrian, build_sidewalks
 from pedestrian_art import OUTFITS
 from traffic import Car, TurningCar, POLICE
 from police import PoliceCar, PursuitRoads
+from title_screen import TITLE, draw_title_screen
 import random
+
+
+def show_title_screen():
+    while True:
+        clear_canvas()
+        game_world.render()
+        draw_title_screen()
+        update_canvas()
+
+        for event in get_events():
+            if event.type == SDL_QUIT:
+                return False
+            if event.type == SDL_KEYDOWN:
+                if event.key == SDLK_ESCAPE:
+                    return False
+                if event.key in (SDLK_RETURN, SDLK_KP_ENTER):
+                    return True
+        delay(0.001)
 
 
 def main():
     open_canvas(WIDTH, HEIGHT, sync=True)
+    SDL_SetWindowTitle(pico.window, TITLE.encode('ascii'))
     # 바탕화면 해상도는 유지하고 게임 좌표를 전체 화면에 맞춘다.
     if SDL_SetWindowFullscreen(pico.window, SDL_WINDOW_FULLSCREEN_DESKTOP) != 0:
         print('전체화면 전환 실패:', SDL_GetError().decode('utf-8', errors='replace'))
@@ -161,6 +181,10 @@ def main():
     deliveries = Deliveries(city, game_world.world[2], player.size)
     road_rules = RoadRules(city)
     font = load_font('C:/Windows/Fonts/arial.ttf', 26)
+
+    if not show_title_screen():
+        close_canvas()
+        return
 
     running = True
     previous_time = get_time()
