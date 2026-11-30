@@ -195,7 +195,11 @@ class Player:
     def draw_player_marker(self):
         y = round(self.y)
         gap_above = round(23 * self.visual_scale)
-        if y + gap_above + arrow_height(self.visual_scale) <= HEIGHT:
-            draw_arrow(self.x, y + gap_above, self.visual_scale, BLUE_ARROW)
+        marker_scale = self.visual_scale * 1.1
+        vertical_stretch = 1.15
+        if y + gap_above + arrow_height(marker_scale * vertical_stretch) <= HEIGHT:
+            draw_arrow(self.x, y + gap_above, marker_scale, BLUE_ARROW,
+                       vertical_stretch=vertical_stretch)
         else:
-            draw_arrow(self.x, y - 18, self.visual_scale, BLUE_ARROW, down=False)
+            draw_arrow(self.x, y - 18, marker_scale, BLUE_ARROW, down=False,
+                       vertical_stretch=vertical_stretch)
