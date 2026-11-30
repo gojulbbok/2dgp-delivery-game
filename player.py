@@ -9,9 +9,9 @@ class Player:
     frame_duration = {'idle': 0.24, 'drive': 0.09, 'impact': collision_duration / 3}
 
     animation_clips = {
-        'idle': ((88, 728, 346, 265), (597, 728, 347, 267), (1106, 728, 349, 257)),
-        'drive': ((87, 388, 351, 259), (596, 388, 353, 260), (1105, 388, 353, 259)),
-        'impact': ((80, 41, 357, 235), (593, 44, 358, 261), (1105, 43, 353, 257)),
+        'idle': ((105, 728, 305, 265), (617, 728, 305, 258), (1129, 728, 305, 263)),
+        'drive': ((105, 389, 305, 266), (617, 389, 305, 266), (1129, 389, 305, 266)),
+        'impact': ((98, 35, 314, 270), (614, 36, 310, 267), (1129, 37, 305, 269)),
     }
 
     def __init__(self, obstacles, blocks, cars=None):
@@ -23,7 +23,7 @@ class Player:
         self.blocks = blocks
         self.cars = cars if cars is not None else []
         self.collision_time = 0
-        self.image = load_image(str(ASSETS / 'scooter_animation_v1.png'))
+        self.image = load_image(str(ASSETS / 'scooter_rider_animation_v1.png'))
         self.animation = 'idle'
         self.animation_elapsed = 0.0
         self.face_dir = 1
@@ -93,14 +93,16 @@ class Player:
         clip = frames[frame]
         flip = 'h' if self.face_dir < 0 else ''
         width = round(32 * self.visual_scale)
-        height = round(24 * self.visual_scale)
+        height = round(width * clip[3] / clip[2])
+        # 배달원이 타면서 위로 커져도 바퀴가 닿는 위치는 고정한다.
+        draw_y = self.y - round(24 * self.visual_scale) / 2 + height / 2
         if self.animation == 'impact':
             self.draw_impact()
             jolt = (2, -2, 0)[frame] * self.face_dir
         else:
             self.draw_exhaust()
             jolt = 0
-        self.image.clip_composite_draw(*clip, 0, flip, self.x + jolt, self.y, width, height)
+        self.image.clip_composite_draw(*clip, 0, flip, self.x + jolt, draw_y, width, height)
 
     def draw_puff(self, x, y, radius, alpha):
         x, y = round(x), round(y)
@@ -151,8 +153,9 @@ class Player:
         margin = round((max(silhouette) + 0.5) * scale)
         x = max(margin, min(WIDTH - margin, round(self.x)))
         y = round(self.y)
-        above = y + 18 + marker_height <= HEIGHT
-        bottom = y + 18 if above else y - 18 - marker_height
+        gap_above = 25
+        above = y + gap_above + marker_height <= HEIGHT
+        bottom = y + gap_above if above else y - 18 - marker_height
         outline = (15, 25, 38, 255)
         for row, half_width in enumerate(silhouette):
             step = len(silhouette) - 1 - row if above else row
