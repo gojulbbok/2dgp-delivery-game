@@ -83,7 +83,7 @@ def main():
             lanes = (bottom - 8, top + 8) if horizontal else (left - 8, right + 8)
             for side, lane in enumerate(lanes):
                 direction = 1 if (row + col * 2 + side) % 3 else -1
-                model = (row * 3 + col + side * 2) % len(OUTFITS)
+                model = ((row * len(AVENUE_LEFTS) + col) * len(lanes) + side) % len(OUTFITS)
                 offset = 4 + (row * 3 + col * 5 + side * 6) % 14
                 if horizontal:
                     start, end = left - 30, right + 30
