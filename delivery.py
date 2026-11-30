@@ -7,6 +7,8 @@ from markers import YELLOW_ARROW, draw_arrow
 
 
 class Deliveries:
+    payout = 1000
+
     def __init__(self, city, buildings, rider_size, count=5):
         self.total = count
         self.marker_time = 0.0
@@ -37,6 +39,10 @@ class Deliveries:
     @property
     def completed(self):
         return self.total - len(self.remaining)
+
+    @property
+    def earned(self):
+        return self.completed * self.payout
 
     def update(self, rider_bounds, frame_time):
         self.marker_time = (self.marker_time + frame_time) % 1.4

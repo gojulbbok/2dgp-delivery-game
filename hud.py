@@ -13,7 +13,10 @@ GLYPHS = {
     'R': (6, 5, 6, 5, 5), 'T': (7, 2, 2, 2, 2),
     'U': (5, 5, 5, 5, 7), 'V': (5, 5, 5, 5, 2),
     'Y': (5, 5, 2, 2, 2), '/': (1, 1, 2, 4, 4),
-    '%': (5, 1, 2, 4, 5),
+    '%': (5, 1, 2, 4, 5), ',': (0, 0, 0, 2, 4),
+    'C': (7, 4, 4, 4, 7), 'H': (5, 5, 7, 5, 5),
+    'M': (5, 7, 7, 5, 5), 'S': (7, 4, 7, 1, 7),
+    '₩': (5, 7, 5, 7, 5),
 }
 
 BORDER = (14, 19, 28, 255)
@@ -22,6 +25,8 @@ PANEL_EDGE = (87, 101, 119, 255)
 TEXT = (240, 246, 250, 255)
 GOLD = ((189, 119, 35, 255), (245, 181, 67, 255), (255, 226, 121, 255))
 PINK = ((144, 49, 78, 255), (227, 78, 111, 255), (255, 153, 165, 255))
+MINT = ((33, 112, 78, 255), (72, 195, 134, 255), (171, 249, 195, 255))
+ALERT = ((133, 52, 39, 255), (239, 103, 54, 255), (255, 190, 108, 255))
 PANEL_WIDTH = 194
 HUD_SCALE = 1.15
 
@@ -45,7 +50,7 @@ def draw_icon(x, y, rows, color, highlight, paint):
                 paint((left, bottom, left + 2, bottom + 2), highlight if cell == '+' else color)
 
 
-def draw_panel(x, label, value, current, total, palette, icon):
+def draw_panel(x, label, value, current, total, palette, icon, continuous=False):
     top = HEIGHT - 9
     y = top - 41
 
@@ -61,10 +66,24 @@ def draw_panel(x, label, value, current, total, palette, icon):
     paint((x + 6, y + 7, x + 31, y + 34), BORDER)
     draw_icon(x + 10, y + 12, icon, color, highlight, paint)
     draw_pixel_text(label, x + 38, y + 24, highlight, paint)
-    draw_pixel_text(value, x + PANEL_WIDTH - 9 - len(value) * 8, y + 24, TEXT, paint)
+    if total:
+        draw_pixel_text(value, x + PANEL_WIDTH - 9 - len(value) * 8, y + 24, TEXT, paint)
+
+    if total == 0:
+        draw_pixel_text(value, x + 38, y + 7, TEXT, paint)
+        return
 
     left, right = x + 38, x + PANEL_WIDTH - 8
     paint((left, y + 6, right, y + 19), BORDER)
+    if continuous:
+        paint((left + 2, y + 8, right - 2, y + 17), (57, 66, 79, 255))
+        end = left + 2 + round((right - left - 4) * current / total)
+        if end > left + 2:
+            paint((left + 2, y + 8, end, y + 17), shadow)
+            paint((left + 2, y + 10, end, y + 16), color)
+            paint((left + 2, y + 15, end, y + 17), highlight)
+        return
+
     width = (right - left - 4) // total
     for index in range(total):
         start = left + 2 + width * index
@@ -78,7 +97,7 @@ def draw_panel(x, label, value, current, total, palette, icon):
             paint((start, y + 15, end, y + 17), (73, 83, 96, 255))
 
 
-def draw_game_hud(player, deliveries):
+def draw_game_hud(player, deliveries, road_rules):
     percent = deliveries.completed * 100 // deliveries.total
     package = ('.+++++.', '+++++++', '##++###', '##++###',
                '#######', '#######', '.#####.')
@@ -86,6 +105,16 @@ def draw_game_hud(player, deliveries):
              '.######.', '..####..', '...##...')
     draw_panel(10, 'DELIVERY', f'{percent}/100%', deliveries.completed, deliveries.total,
                GOLD, package)
-    draw_panel(WIDTH - round(PANEL_WIDTH * HUD_SCALE) - 10, 'DURABILITY',
+    banknote = ('.......', '.+++++.', '++###++', '+#++##+', '++###++',
+                '.+++++.', '.......')
+    warning = ('...+...', '..+++..', '..+#+..', '.++#++.', '.+++++.',
+               '+++#+++', '+++++++')
+    panel_step = round(PANEL_WIDTH * HUD_SCALE) + 10
+    right = WIDTH - panel_step
+    draw_panel(10 + panel_step, 'CASH', f'₩{deliveries.earned:,}', 0, 0, MINT, banknote)
+    heat = round(road_rules.crime)
+    draw_panel(right - panel_step, 'CRIME', f'{heat}/{road_rules.max_crime}',
+               road_rules.crime, road_rules.max_crime, ALERT, warning, continuous=True)
+    draw_panel(right, 'DURABILITY',
                f'{player.durability}/{player.max_durability}',
                player.durability, player.max_durability, PINK, heart)

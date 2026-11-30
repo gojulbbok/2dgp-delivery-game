@@ -73,6 +73,15 @@ class Player:
         else:
             self.animation_elapsed += frame_time
 
+    def take_hit(self):
+        if self.invulnerability_time > 0:
+            return
+        self.durability = max(0, self.durability - 1)
+        self.collision_time = self.collision_duration
+        self.invulnerability_time = self.invulnerability_duration
+        self.keys.clear()
+        self.animate('impact', 0.0)
+
     def update(self, frame_time):
         self.invulnerability_time = max(0.0, self.invulnerability_time - frame_time)
         if self.collision_time > 0:
@@ -97,11 +106,7 @@ class Player:
         hit_obstacle = any(overlaps(self.bounds(x, y), obstacle) for obstacle in self.obstacles)
         hit_car = any(overlaps(self.bounds(x, y), car.bounds()) for car in self.cars)
         if self.invulnerability_time == 0 and (hit_obstacle or hit_car):
-            self.durability = max(0, self.durability - 1)
-            self.collision_time = self.collision_duration
-            self.invulnerability_time = self.invulnerability_duration
-            self.keys.clear()
-            self.animate('impact', 0.0)
+            self.take_hit()
             return
 
         # 블록의 경계에서는 안으로 들어가지 않고 벽을 따라 움직일 수 있다.

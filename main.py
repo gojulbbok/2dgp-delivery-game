@@ -9,6 +9,7 @@ import game_world
 from city import City, Building, WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET, ROADSIDE_GAP, BUILDING_FRONT_OFFSET
 from player import Player
 from hud import draw_game_hud
+from road_rules import RoadRules
 from delivery import Deliveries
 from pedestrian import Pedestrian, build_sidewalks
 from pedestrian_art import OUTFITS
@@ -122,6 +123,7 @@ def main():
             game_world.add_object(Building(box, player, block_area, kind), 2)
 
     deliveries = Deliveries(city, game_world.world[2], player.size)
+    road_rules = RoadRules(city)
     font = load_font('C:/Windows/Fonts/arial.ttf', 26)
 
     running = True
@@ -135,7 +137,9 @@ def main():
         current_time = get_time()
         frame_time = min(current_time - previous_time, 0.05)
         previous_time = current_time
+        previous_position = player.x, player.y
         game_world.update(frame_time)
+        road_rules.update(player, previous_position, pedestrians, frame_time)
         deliveries.update(player.bounds(), frame_time)
         clear_canvas()
         game_world.render()
@@ -143,7 +147,7 @@ def main():
             pedestrian.draw(in_front=True)
         deliveries.draw()
         player.draw_player_marker()
-        draw_game_hud(player, deliveries)
+        draw_game_hud(player, deliveries, road_rules)
         if not deliveries.remaining:
             font.draw(WIDTH // 2 - 140, HEIGHT // 2, 'All deliveries complete!', (255, 255, 0))
         update_canvas()

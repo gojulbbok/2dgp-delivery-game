@@ -120,6 +120,9 @@ class Pedestrian:
                 self.crossing = False
         self.walk_time = self.walk_time + frame_time if moved else 0.0
 
+    def bounds(self):
+        return self.x - 5, self.y - 4, self.x + 5, self.y + 5
+
     def draw(self, in_front=False):
         if self.city.pedestrian_in_front(self.x, self.y) != in_front:
             return
