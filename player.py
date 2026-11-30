@@ -6,7 +6,7 @@ from city import WIDTH, HEIGHT, ASSETS, overlaps
 class Player:
     visual_scale = 0.99
     collision_duration = 0.5
-    invulnerability_duration = 0.75
+    invulnerability_duration = 1.5
     frame_duration = {'idle': 0.24, 'drive': 0.09, 'impact': collision_duration / 3}
 
     animation_clips = {
