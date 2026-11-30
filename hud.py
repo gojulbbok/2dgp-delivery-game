@@ -16,7 +16,7 @@ GLYPHS = {
     '%': (5, 1, 2, 4, 5), ',': (0, 0, 0, 2, 4),
     'C': (7, 4, 4, 4, 7), 'H': (5, 5, 7, 5, 5),
     'M': (5, 7, 7, 5, 5), 'S': (7, 4, 7, 1, 7),
-    '₩': (5, 7, 5, 7, 5),
+    '$': (3, 6, 7, 3, 6),
 }
 
 BORDER = (14, 19, 28, 255)
@@ -111,7 +111,7 @@ def draw_game_hud(player, deliveries, road_rules):
                '+++#+++', '+++++++')
     panel_step = round(PANEL_WIDTH * HUD_SCALE) + 10
     right = WIDTH - panel_step
-    draw_panel(10 + panel_step, 'CASH', f'₩{deliveries.earned:,}', 0, 0, MINT, banknote)
+    draw_panel(10 + panel_step, 'CASH', f'${deliveries.earned:,}', 0, 0, MINT, banknote)
     heat = round(road_rules.crime)
     draw_panel(right - panel_step, 'CRIME', f'{heat}/{road_rules.max_crime}',
                road_rules.crime, road_rules.max_crime, ALERT, warning, continuous=True)
