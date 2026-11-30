@@ -15,6 +15,19 @@ class Player:
         'impact': ((98, 35, 314, 270), (614, 36, 310, 267), (1129, 37, 305, 269)),
     }
 
+    vertical_clips = {
+        'front': {
+            'idle': ((202, 713, 172, 283), (683, 717, 170, 283), (1163, 713, 172, 276)),
+            'drive': ((202, 366, 172, 284), (683, 378, 170, 280), (1163, 366, 171, 280)),
+            'impact': ((202, 28, 172, 278), (683, 37, 170, 284), (1163, 28, 172, 275)),
+        },
+        'rear': {
+            'idle': ((184, 722, 146, 260), (696, 732, 144, 260), (1208, 718, 146, 261)),
+            'drive': ((184, 384, 146, 261), (695, 380, 147, 258), (1208, 388, 145, 261)),
+            'impact': ((184, 45, 146, 260), (695, 33, 147, 257), (1208, 45, 146, 263)),
+        },
+    }
+
     def __init__(self, obstacles, blocks, cars=None):
         self.x, self.y = 140, 115
         self.size = 20
@@ -25,7 +38,12 @@ class Player:
         self.cars = cars if cars is not None else []
         self.collision_time = 0
         self.invulnerability_time = 0.0
-        self.image = load_image(str(ASSETS / 'scooter_rider_animation_v1.png'))
+        self.images = {
+            'side': load_image(str(ASSETS / 'scooter_rider_animation_v1.png')),
+            'front': load_image(str(ASSETS / 'scooter_rider_front_v1.png')),
+            'rear': load_image(str(ASSETS / 'scooter_rider_rear_v1.png')),
+        }
+        self.view = 'side'
         self.animation = 'idle'
         self.animation_elapsed = 0.0
         self.face_dir = 1
@@ -66,7 +84,10 @@ class Player:
         if dx or dy:
             self.travel_x, self.travel_y = dx, dy
         if dx:
+            self.view = 'side'
             self.face_dir = 1 if dx > 0 else -1
+        elif dy:
+            self.view = 'rear' if dy > 0 else 'front'
         half = self.size / 2
         x = max(half, min(WIDTH - half, self.x + dx * self.speed * frame_time))
         y = max(half, min(HEIGHT - half, self.y + dy * self.speed * frame_time))
@@ -92,25 +113,30 @@ class Player:
     def draw(self):
         if self.collision_time == 0 and int(self.invulnerability_time * 16) % 2:
             return
-        frames = self.animation_clips[self.animation]
+        clips = self.animation_clips if self.view == 'side' else self.vertical_clips[self.view]
+        frames = clips[self.animation]
         frame = int(self.animation_elapsed / self.frame_duration[self.animation])
         if self.animation == 'impact':
             frame = min(frame, len(frames) - 1)
         else:
             frame %= len(frames)
         clip = frames[frame]
-        flip = 'h' if self.face_dir < 0 else ''
+        flip = 'h' if self.view == 'side' and self.face_dir < 0 else ''
         width = round(32 * self.visual_scale)
+        if self.view != 'side':
+            width = min(width, round(32 * self.visual_scale * clip[2] / clip[3]))
         height = round(width * clip[3] / clip[2])
         # 배달원이 타면서 위로 커져도 바퀴가 닿는 위치는 고정한다.
         draw_y = self.y - round(24 * self.visual_scale) / 2 + height / 2
         if self.animation == 'impact':
             self.draw_impact()
-            jolt = (2, -2, 0)[frame] * self.face_dir
+            jolt = (2, -2, 0)[frame]
         else:
             self.draw_exhaust()
             jolt = 0
-        self.image.clip_composite_draw(*clip, 0, flip, self.x + jolt, draw_y, width, height)
+        self.images[self.view].clip_composite_draw(
+            *clip, 0, flip, self.x + jolt * self.travel_x,
+            draw_y + jolt * self.travel_y, width, height)
 
     def draw_puff(self, x, y, radius, alpha):
         x, y = round(x), round(y)
@@ -121,9 +147,13 @@ class Player:
 
     def draw_exhaust(self):
         driving = self.animation == 'drive'
-        vx, vy = (self.travel_x, self.travel_y) if driving else (self.face_dir, 0)
-        tail_x = self.x - 15 * self.face_dir
-        tail_y = self.y - 6
+        if self.view == 'side':
+            heading_x, heading_y = self.face_dir, 0
+            tail_x, tail_y = self.x - 15 * heading_x, self.y - 6
+        else:
+            heading_x, heading_y = 0, 1 if self.view == 'rear' else -1
+            tail_x, tail_y = self.x + 4, self.y - 10 * heading_y
+        vx, vy = (self.travel_x, self.travel_y) if driving else (heading_x, heading_y)
         duration, distance = (0.28, 20) if driving else (0.55, 10)
         for index in range(3 if driving else 2):
             age = (self.animation_elapsed / duration + index * 0.37) % 1.0
