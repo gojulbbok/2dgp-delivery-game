@@ -6,7 +6,6 @@ class RoadRules:
     wrong_way_rate = 12
     wrong_way_grace = 0.35
     signal_penalty = 20
-    pedestrian_penalty = 35
     decay_delay = 3
     decay_rate = 6
 
@@ -103,7 +102,7 @@ class RoadRules:
         struck = contacts - self.pedestrian_contacts
         self.pedestrian_contacts = contacts
         if moved and struck:
-            added += self.pedestrian_penalty * len(struck)
+            added = self.max_crime
             rider.take_hit()
 
         if added > 0:

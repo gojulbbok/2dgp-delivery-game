@@ -162,6 +162,6 @@ class PoliceCar(Car):
         phase = int(self.flash_time / 0.12) % 2
         red = (255, 72, 77) if phase == 0 else (100, 41, 48)
         blue = (76, 190, 255) if phase == 1 else (40, 70, 123)
-        draw_rectangle(x - 7, y - 1, x + 7, y + 5, 22, 26, 32, 255, filled=True)
-        draw_rectangle(x - 6, y, x, y + 4, *red, 255, filled=True)
-        draw_rectangle(x, y, x + 6, y + 4, *blue, 255, filled=True)
+        draw_rectangle(x - 8, y - 1, x + 8, y + 7, 22, 26, 32, 255, filled=True)
+        draw_rectangle(x - 7, y, x, y + 6, *red, 255, filled=True)
+        draw_rectangle(x, y, x + 7, y + 6, *blue, 255, filled=True)
