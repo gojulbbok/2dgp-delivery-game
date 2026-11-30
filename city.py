@@ -163,8 +163,8 @@ class City:
 
         # 각 횡단보도를 교차로 입구에 놓아 양끝이 블록 보도에 닿게 한다.
         paint = (227, 224, 209, 255)
-        vertical_stripe_count = 6
-        vertical_stripe_height = 8
+        vertical_stripe_count = 8
+        vertical_stripe_height = 6
         vertical_stripe_step = (STREET_HEIGHT - vertical_stripe_height) / (vertical_stripe_count - 1)
         for left in AVENUE_LEFTS:
             for bottom in self.street_bottoms:
