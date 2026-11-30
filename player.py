@@ -6,7 +6,7 @@ from markers import BLUE_ARROW, arrow_height, draw_arrow
 
 class Player:
     visual_scale = 0.99
-    max_durability = 3
+    max_durability = 5
     collision_duration = 0.5
     invulnerability_duration = 1.5
     frame_duration = {'idle': 0.24, 'drive': 0.09, 'impact': collision_duration / 3}
