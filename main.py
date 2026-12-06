@@ -1,5 +1,5 @@
 from pico2d import (open_canvas, close_canvas, clear_canvas, update_canvas,
-                    get_events, get_time, delay, load_font)
+                    get_events, get_time, delay)
 from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE,
                   SDL_SetRenderDrawBlendMode, SDL_BLENDMODE_BLEND,
                   SDL_SetWindowFullscreen, SDL_SetWindowTitle, SDL_WINDOW_FULLSCREEN_DESKTOP,
@@ -9,7 +9,7 @@ import game_world
 from city import (City, Building, WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET,
                   BUILDING_FRONT_OFFSET, BLOCK_HEIGHT, BLOCK_STEP, LONG_BLOCK_SPANS)
 from player import Player
-from hud import draw_game_hud
+from hud import draw_game_hud, draw_game_result
 from road_rules import RoadRules
 from delivery import Deliveries
 from pedestrian import Pedestrian, build_sidewalks
@@ -245,30 +245,40 @@ def main():
         close_canvas()
         return
 
-    font = load_font('C:/Windows/Fonts/arial.ttf', 26)
+    result = None
     running = True
-    previous_time = get_time()
+    elapsed_time = 0.0
+    started_at = previous_time = get_time()
     while running:
         for event in get_events():
             if event.type == SDL_QUIT or (event.type == SDL_KEYDOWN and event.key == SDLK_ESCAPE):
                 running = False
-            elif event.type in (SDL_KEYDOWN, SDL_KEYUP):
+            elif result is None and event.type in (SDL_KEYDOWN, SDL_KEYUP):
                 player.handle_event(event)
         current_time = get_time()
         frame_time = min(current_time - previous_time, 0.05)
         previous_time = current_time
-        previous_position = player.x, player.y
-        game_world.update(frame_time)
-        road_rules.update(player, previous_position, pedestrians, frame_time)
-        for car in police:
-            car.respond(player, road_rules.crime)
-        deliveries.update(player.bounds(), frame_time)
+        if result is None:
+            elapsed_time = current_time - started_at
+            previous_position = player.x, player.y
+            game_world.update(frame_time)
+            road_rules.update(player, previous_position, pedestrians, frame_time)
+            if player.durability == 0:
+                result = False
+            else:
+                for car in police:
+                    car.respond(player, road_rules.crime)
+                deliveries.update(player.bounds(), frame_time)
+                if not deliveries.remaining:
+                    result = True
+
         draw_city_scene(pedestrians)
-        deliveries.draw()
-        player.draw_player_marker()
-        draw_game_hud(player, deliveries, road_rules)
-        if not deliveries.remaining:
-            font.draw(WIDTH // 2 - 140, HEIGHT // 2, 'All deliveries complete!', (255, 255, 0))
+        if result is None:
+            deliveries.draw()
+            player.draw_player_marker()
+        draw_game_hud(player, deliveries, road_rules, elapsed_time=elapsed_time)
+        if result is not None:
+            draw_game_result(deliveries, result)
         update_canvas()
         delay(0.001)
     close_canvas()

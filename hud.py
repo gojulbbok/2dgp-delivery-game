@@ -13,10 +13,12 @@ GLYPHS = {
     'R': (6, 5, 6, 5, 5), 'T': (7, 2, 2, 2, 2),
     'U': (5, 5, 5, 5, 7), 'V': (5, 5, 5, 5, 2),
     'Y': (5, 5, 2, 2, 2), '/': (1, 1, 2, 4, 4),
-    '%': (5, 1, 2, 4, 5), ',': (0, 0, 0, 2, 4),
+    '%': (5, 1, 2, 4, 5), ',': (0, 0, 0, 2, 4), ':': (0, 2, 0, 2, 0),
     'C': (7, 4, 4, 4, 7), 'H': (5, 5, 7, 5, 5),
     'M': (5, 7, 7, 5, 5), 'S': (7, 4, 7, 1, 7),
-    '$': (3, 6, 7, 3, 6), ' ': (0, 0, 0, 0, 0),
+    'F': (7, 4, 6, 4, 4), 'P': (7, 5, 7, 4, 4),
+    'O': (7, 5, 5, 5, 7), 'X': (5, 5, 2, 5, 5), '$': (3, 6, 7, 3, 6),
+    ' ': (0, 0, 0, 0, 0),
 }
 
 BORDER = (14, 19, 28, 255)
@@ -98,7 +100,24 @@ def draw_panel(x, label, value, current, total, palette, icon, continuous=False,
             paint((start, y + 15, end, y + 17), (73, 83, 96, 255))
 
 
-def draw_game_hud(player, deliveries, road_rules, *, opacity=1.0):
+def draw_stopwatch(elapsed_time, opacity):
+    minutes, seconds = divmod(int(elapsed_time), 60)
+    text = f'{minutes:02d}:{seconds:02d}'
+    scale = 2
+    left = (WIDTH - (8 * len(text) - 2) * scale) // 2
+    bottom = HEIGHT - 41
+    alpha = round(255 * opacity)
+
+    def paint(box, color):
+        x1, y1, x2, y2 = box
+        rectangle((left + x1 * scale, bottom + y1 * scale,
+                   left + x2 * scale, bottom + y2 * scale), color)
+
+    draw_pixel_text(text, 1, -1, (12, 16, 23, alpha), paint)
+    draw_pixel_text(text, 0, 0, (255, 255, 255, alpha), paint)
+
+
+def draw_game_hud(player, deliveries, road_rules, *, elapsed_time=0.0, opacity=1.0):
     percent = deliveries.completed * 100 // deliveries.total
     package = ('.+++++.', '+++++++', '##++###', '##++###',
                '#######', '#######', '.#####.')
@@ -114,9 +133,39 @@ def draw_game_hud(player, deliveries, road_rules, *, opacity=1.0):
     right = WIDTH - panel_step
     draw_panel(10 + panel_step, 'CASH', f'$ {deliveries.earned:,}', 0, 0,
                MINT, banknote, opacity=opacity)
+    draw_stopwatch(elapsed_time, opacity)
     heat = round(road_rules.crime)
     draw_panel(right - panel_step, 'CRIME', f'{heat}/{road_rules.max_crime}',
                road_rules.crime, road_rules.max_crime, ALERT, warning, continuous=True, opacity=opacity)
     draw_panel(right, 'DURABILITY',
                f'{player.durability}/{player.max_durability}',
                player.durability, player.max_durability, PINK, heart, opacity=opacity)
+
+
+def draw_game_result(deliveries, completed):
+    center_x, center_y = WIDTH // 2, HEIGHT // 2
+    left, right = center_x - 250, center_x + 250
+    bottom, top = center_y - 66, center_y + 66
+    title = 'ALL DELIVERIES COMPLETE' if completed else 'DELIVERY FAILED'
+    accent = MINT[2] if completed else ALERT[2]
+
+    rectangle((0, 0, WIDTH, HEIGHT), (14, 19, 28, 145))
+    rectangle((left + 4, bottom - 4, right + 4, top - 4), (12, 16, 23, 190))
+    rectangle((left, bottom, right, top), BORDER)
+    rectangle((left + 3, bottom + 3, right - 3, top - 3), PANEL)
+    rectangle((left + 3, top - 6, right - 3, top - 3), accent)
+
+    def centered_text(text, y, scale, color):
+        x = center_x - (len(text) * 8 - 2) * scale // 2
+
+        def paint(box, fill):
+            x1, y1, x2, y2 = box
+            rectangle((x + x1 * scale, y + y1 * scale,
+                       x + x2 * scale, y + y2 * scale), fill)
+
+        draw_pixel_text(text, 0, 0, color, paint)
+
+    centered_text(title, center_y + 19, 2, accent)
+    centered_text(f'{deliveries.completed}/{deliveries.total} DELIVERIES    $ {deliveries.earned:,}',
+                  center_y - 12, 2, TEXT)
+    centered_text('ESC TO EXIT', center_y - 43, 1, TEXT)
