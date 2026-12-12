@@ -21,9 +21,10 @@ from opening_ride import OpeningRide
 import random
 
 
-def draw_city_scene(pedestrians):
+def draw_city_scene(pedestrians, player=None):
     clear_canvas()
-    game_world.render()
+    # 충돌 처리 순서는 유지하면서 오토바이가 차량에 가려지지 않게 그린다.
+    game_world.render(foreground=player)
     for pedestrian in pedestrians:
         pedestrian.draw(in_front=True)
 
@@ -73,7 +74,7 @@ def play_opening_ride(ride, pedestrians, deliveries, road_rules):
         if not arrived:
             for obj in background_objects:
                 obj.update(frame_time)
-        draw_city_scene(pedestrians)
+        draw_city_scene(pedestrians, player)
         marker_opacity = fade_in(elapsed, 0.26, 1.0)
         hud_opacity = fade_in(elapsed, 0.12, 1.0)
         if marker_opacity > 0:
@@ -280,7 +281,7 @@ def main():
                 if not deliveries.remaining:
                     result = True
 
-        draw_city_scene(pedestrians)
+        draw_city_scene(pedestrians, player)
         if result is None:
             deliveries.draw()
             player.draw_player_marker()

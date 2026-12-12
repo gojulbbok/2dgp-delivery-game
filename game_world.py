@@ -11,7 +11,10 @@ def update(frame_time):
             obj.update(frame_time)
 
 
-def render():
+def render(foreground=None):
     for layer in world:
         for obj in layer:
-            obj.draw()
+            if obj is not foreground:
+                obj.draw()
+    if foreground is not None:
+        foreground.draw()

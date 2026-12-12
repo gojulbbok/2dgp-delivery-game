@@ -1,7 +1,48 @@
-from pico2d import draw_line, draw_rectangle, load_image
-from sdl2 import SDL_KEYDOWN, SDL_KEYUP, SDLK_UP, SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT
-from city import WIDTH, HEIGHT, ASSETS, overlaps
+from math import cos, tau
+
+import pico2d.pico2d as pico
+from pico2d import Image, draw_line, draw_rectangle
+from sdl2 import (SDL_KEYDOWN, SDL_KEYUP, SDLK_UP, SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT,
+                  SDL_BLENDMODE_BLEND, SDL_CreateTexture, SDL_DestroyTexture,
+                  SDL_PIXELFORMAT_RGBA32, SDL_SetTextureBlendMode,
+                  SDL_TEXTUREACCESS_STATIC, SDL_UpdateTexture)
+from city import WIDTH, HEIGHT, overlaps
 from markers import BLUE_ARROW, arrow_height, draw_arrow
+from pedestrian_art import read_sprite_pixels
+
+
+def tint_gear(pixels, pitch, left, top, region):
+    x1, y1, x2, y2 = region
+    for y in range(top + y1, top + y2):
+        start = y * pitch + (left + x1) * 4
+        for i in range(start, start + (x2 - x1) * 4, 4):
+            r, g, b, a = pixels[i:i + 4]
+            if a and r > 120 and g > 70 and b < g * 0.8 and r > g:
+                # 원래 명암을 살려 노란 부분만 하늘색으로 바꾼다.
+                pixels[i] = min(220, 15 + b)
+                pixels[i + 1] = min(255, g + 18)
+                pixels[i + 2] = r
+
+
+def load_rider_image(filename, clips, gear_regions):
+    # 원본 시트는 유지하고 로딩할 때 한 번만 색상을 바꾼다.
+    raw, pitch, height = read_sprite_pixels(filename)
+    pixels = bytearray(raw)
+    for frames in clips.values():
+        for left, bottom, _, h in frames:
+            top = height - bottom - h
+            for region in gear_regions:
+                tint_gear(pixels, pitch, left, top, region)
+
+    texture = SDL_CreateTexture(pico.renderer, SDL_PIXELFORMAT_RGBA32,
+                                SDL_TEXTUREACCESS_STATIC, pitch // 4, height)
+    if not texture:
+        raise RuntimeError(f'Could not create texture for {filename}')
+    if (SDL_UpdateTexture(texture, None, bytes(pixels), pitch) != 0 or
+            SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND) != 0):
+        SDL_DestroyTexture(texture)
+        raise RuntimeError(f'Could not load texture for {filename}')
+    return Image(texture)
 
 
 class Player:
@@ -42,10 +83,14 @@ class Player:
         self.durability = self.max_durability
         self.collision_time = 0
         self.invulnerability_time = 0.0
+        # 각 프레임 왼쪽 위 기준으로 헬멧과 배달통이 움직이는 범위.
         self.images = {
-            'side': load_image(str(ASSETS / 'scooter_rider_animation_v1.png')),
-            'front': load_image(str(ASSETS / 'scooter_rider_front_v1.png')),
-            'rear': load_image(str(ASSETS / 'scooter_rider_rear_v1.png')),
+            'side': load_rider_image('scooter_rider_animation_v1.png', self.animation_clips,
+                                     ((88, 0, 178, 76), (0, 62, 91, 151))),
+            'front': load_rider_image('scooter_rider_front_v1.png', self.vertical_clips['front'],
+                                      ((27, 0, 145, 106),)),
+            'rear': load_rider_image('scooter_rider_rear_v1.png', self.vertical_clips['rear'],
+                                     ((38, 0, 108, 60), (32, 86, 115, 161))),
         }
         self.view = 'side'
         self.animation = 'idle'
@@ -125,7 +170,7 @@ class Player:
         self.animate('drive' if previous != (self.x, self.y) else 'idle', frame_time)
 
     def draw(self):
-        if not self.visible or (self.collision_time == 0 and int(self.invulnerability_time * 16) % 2):
+        if not self.visible:
             return
         clips = self.animation_clips if self.view == 'side' else self.vertical_clips[self.view]
         frames = clips[self.animation]
@@ -148,16 +193,24 @@ class Player:
         else:
             self.draw_exhaust()
             jolt = 0
-        self.images[self.view].clip_composite_draw(
+        # 경직이 끝난 뒤 무적 시간 동안에도 실루엣은 항상 보인다.
+        opacity = 1.0
+        if self.collision_time == 0 and self.invulnerability_time > 0:
+            opacity = 0.8 + 0.2 * cos(tau * 4 * self.invulnerability_time)
+        image = self.images[self.view]
+        image.opacify(opacity)
+        image.clip_composite_draw(
             *clip, 0, flip, self.x + jolt * self.travel_x,
             draw_y + jolt * self.travel_y, width, height)
 
     def draw_puff(self, x, y, radius, alpha):
         x, y = round(x), round(y)
-        draw_rectangle(x - radius, y - 1, x + radius + 1, y + 2,
-                       94, 102, 109, alpha, filled=True)
-        draw_rectangle(x - radius + 1, y - 2, x + radius, y + 3,
-                       178, 188, 192, alpha, filled=True)
+        draw_rectangle(x - radius, y - 1, x + radius, y,
+                       118, 133, 142, alpha, filled=True)
+        draw_rectangle(x - radius + 1, y, x + radius - 1, y + 2,
+                       179, 197, 202, alpha, filled=True)
+        draw_rectangle(x - 1, y + 2, x + 1, y + 3,
+                       219, 232, 232, alpha, filled=True)
 
     def draw_exhaust(self):
         driving = self.animation == 'drive'
@@ -168,20 +221,22 @@ class Player:
             heading_x, heading_y = 0, 1 if self.view == 'rear' else -1
             tail_x, tail_y = self.x + 4, self.y - 10 * heading_y
         vx, vy = (self.travel_x, self.travel_y) if driving else (heading_x, heading_y)
-        duration, distance = (0.28, 20) if driving else (0.55, 10)
-        for index in range(3 if driving else 2):
-            age = (self.animation_elapsed / duration + index * 0.37) % 1.0
-            self.draw_puff(tail_x - vx * distance * age, tail_y + 5 * age - vy * distance * age,
-                           2 + int(age * 2), round(175 * (1 - age)))
+        duration, distance = (0.25, 23) if driving else (0.55, 10)
+        puff_count = 3 if driving else 2
+        for index in range(puff_count):
+            age = (self.animation_elapsed / duration + index / puff_count) % 1.0
+            self.draw_puff(tail_x - vx * distance * age, tail_y + 7 * age - vy * distance * age,
+                           2 + int(age * 3), round((220 if driving else 150) * (1 - age)))
 
         if driving:
-            for index, offset in enumerate((-8, 8)):
-                age = (self.animation_elapsed / 0.17 + index * 0.45) % 1.0
-                distance = 20 + 13 * age
+            for index, offset in enumerate((-10, 10, 6)):
+                age = (self.animation_elapsed / 0.22 + index / 3) % 1.0
+                distance = 17 + 14 * age
                 x = self.x - vx * distance - vy * offset
                 y = self.y - vy * distance + vx * offset
-                draw_line(round(x), round(y), round(x - 7 * vx), round(y - 7 * vy),
-                          216, 234, 234, round(210 * (1 - age)))
+                length = (12 if index < 2 else 7) * (1 - age * 0.5)
+                draw_line(round(x), round(y), round(x - length * vx), round(y - length * vy),
+                          *BLUE_ARROW[0][:3], round(245 * (1 - age)))
 
     def draw_impact(self):
         age = min(1.0, self.animation_elapsed / self.collision_duration)
