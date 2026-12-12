@@ -6,9 +6,30 @@ from sdl2 import (SDL_KEYDOWN, SDL_KEYUP, SDLK_UP, SDLK_DOWN, SDLK_LEFT, SDLK_RI
                   SDL_BLENDMODE_BLEND, SDL_CreateTexture, SDL_DestroyTexture,
                   SDL_PIXELFORMAT_RGBA32, SDL_SetTextureBlendMode,
                   SDL_TEXTUREACCESS_STATIC, SDL_UpdateTexture)
-from city import WIDTH, HEIGHT, overlaps
+from city import ASSETS, WIDTH, HEIGHT, overlaps
 from markers import BLUE_ARROW, arrow_height, draw_arrow
 from pedestrian_art import read_sprite_pixels
+
+
+IMPACT_FLASH = (
+    '......r..........',
+    '......ro.........',
+    '......ro.....rr..',
+    '.rr...ryo..roy...',
+    '..ror.ryyroyy....',
+    '...royywwyyo.....',
+    '....oywwwyyorr...',
+    '..roywwwwwwyyyoor',
+    'rooyywwwwwyor....',
+    '....rywwwyyo.....',
+    '....oyywyroyr....',
+    '...ryorry..ror...',
+    '..ro...ro....rr..',
+    '.r.....r.........',
+    '.......r.........',
+)
+FLASH_COLORS = {'r': (198, 54, 28), 'o': (255, 124, 24),
+                'y': (255, 209, 48), 'w': (255, 252, 211)}
 
 
 def tint_gear(pixels, pitch, left, top, region):
@@ -83,6 +104,14 @@ class Player:
         self.durability = self.max_durability
         self.collision_time = 0
         self.invulnerability_time = 0.0
+        self.impact_point = (0, 0)
+        self.crash_sound = None
+        if pico.audio_on:
+            try:
+                self.crash_sound = pico.load_wav(str(ASSETS / 'rider_crash.wav'))
+                self.crash_sound.set_volume(70)
+            except OSError:
+                print('충돌음을 불러오지 못해 음소거로 진행합니다.')
         # 각 프레임 왼쪽 위 기준으로 헬멧과 배달통이 움직이는 범위.
         self.images = {
             'side': load_rider_image('scooter_rider_animation_v1.png', self.animation_clips,
@@ -119,7 +148,7 @@ class Player:
         else:
             self.animation_elapsed += frame_time
 
-    def take_hit(self):
+    def take_hit(self, other_bounds=None):
         if self.invulnerability_time > 0:
             return
         self.durability = max(0, self.durability - 1)
@@ -127,6 +156,25 @@ class Player:
         self.invulnerability_time = self.invulnerability_duration
         self.keys.clear()
         self.animate('impact', 0.0)
+        if self.crash_sound:
+            self.crash_sound.play()
+        # 정차 중 뒤에서 부딪혀도 실제로 닿은 쪽에 불꽃이 튄다.
+        if other_bounds is not None:
+            left, bottom, right, top = other_bounds
+            self.impact_point = (max(left, min(self.x, right)), max(bottom, min(self.y, top)))
+        else:
+            self.impact_point = (self.x + self.travel_x * 12, self.y + self.travel_y * 12)
+
+    def advance_impact(self, frame_time):
+        self.collision_time = max(0, self.collision_time - frame_time)
+        self.animate('impact' if self.collision_time > 0 else 'idle', frame_time)
+
+    def shake_offset(self):
+        # 0.15초 동안만 진폭을 줄인다. 실제 좌표와 충돌 박스는 그대로 둔다.
+        offsets = ((3, -2), (-3, 2), (2, 1), (-2, -1), (1, -1), (-1, 0))
+        elapsed = round(self.collision_duration - self.collision_time, 6)
+        step = int(elapsed * 40)
+        return offsets[step] if step < len(offsets) else (0, 0)
 
     def face_motion(self, dx, dy):
         if dx == 0 and dy == 0:
@@ -141,8 +189,7 @@ class Player:
     def update(self, frame_time):
         self.invulnerability_time = max(0.0, self.invulnerability_time - frame_time)
         if self.collision_time > 0:
-            self.collision_time = max(0, self.collision_time - frame_time)
-            self.animate('impact' if self.collision_time > 0 else 'idle', frame_time)
+            self.advance_impact(frame_time)
             return
         dx = int(SDLK_RIGHT in self.keys) - int(SDLK_LEFT in self.keys)
         dy = int(SDLK_UP in self.keys) - int(SDLK_DOWN in self.keys)
@@ -153,11 +200,17 @@ class Player:
         half = self.size / 2
         x = max(half, min(WIDTH - half, self.x + dx * self.speed * frame_time))
         y = max(half, min(HEIGHT - half, self.y + dy * self.speed * frame_time))
-        hit_obstacle = any(overlaps(self.bounds(x, y), obstacle) for obstacle in self.obstacles)
-        hit_car = any(overlaps(self.bounds(x, y), car.bounds()) for car in self.cars)
-        if self.invulnerability_time == 0 and (hit_obstacle or hit_car):
-            self.take_hit()
-            return
+        if self.invulnerability_time == 0:
+            candidate = self.bounds(x, y)
+            for obstacle in self.obstacles:
+                if overlaps(candidate, obstacle):
+                    self.take_hit(obstacle)
+                    return
+            for car in self.cars:
+                box = car.bounds()
+                if overlaps(candidate, box):
+                    self.take_hit(box)
+                    return
 
         # 블록의 경계에서는 안으로 들어가지 않고 벽을 따라 움직일 수 있다.
         previous = self.x, self.y
@@ -188,7 +241,6 @@ class Player:
         # 배달원이 타면서 위로 커져도 바퀴가 닿는 위치는 고정한다.
         draw_y = self.y - round(24 * self.visual_scale) / 2 + height / 2
         if self.animation == 'impact':
-            self.draw_impact()
             jolt = (2, -2, 0)[frame]
         else:
             self.draw_exhaust()
@@ -202,6 +254,8 @@ class Player:
         image.clip_composite_draw(
             *clip, 0, flip, self.x + jolt * self.travel_x,
             draw_y + jolt * self.travel_y, width, height)
+        if self.collision_time > 0:
+            self.draw_impact()
 
     def draw_puff(self, x, y, radius, alpha):
         x, y = round(x), round(y)
@@ -239,18 +293,28 @@ class Player:
                           *BLUE_ARROW[0][:3], round(245 * (1 - age)))
 
     def draw_impact(self):
-        age = min(1.0, self.animation_elapsed / self.collision_duration)
-        x = self.x + self.travel_x * 14
-        y = self.y + self.travel_y * 14
-        for dx, dy in ((-5, 7), (5, 9), (5, -7)):
-            self.draw_puff(x + dx * age, y + dy * age, 3 + int(age * 2),
-                           round(200 * (1 - age)))
-        if age < 0.6:
-            for dx, dy in ((-7, 11), (0, 12), (8, 8), (8, -6)):
-                start_x = round(x + dx * age)
-                start_y = round(y + dy * age)
-                draw_line(start_x, start_y, start_x + dx // 2, start_y + dy // 2,
-                          255, 184, 74, round(255 * (1 - age / 0.6)))
+        x, y = map(round, self.impact_point)
+        age = 1 - self.collision_time / self.collision_duration
+        if age < 0.28:
+            size = 2 if age < 0.16 else 1
+            for row, cells in enumerate(IMPACT_FLASH):
+                for col, pixel in enumerate(cells):
+                    if pixel != '.':
+                        left, bottom = x + (col - 8) * size, y + (7 - row) * size
+                        draw_rectangle(left, bottom, left + size - 1, bottom + size - 1,
+                                       *FLASH_COLORS[pixel], filled=True)
+
+        # 파편은 위로 튄 뒤 떨어지며 사라진다.
+        alpha = round(255 * min(1, (1 - age) * 2))
+        for dx, dy in ((-29, 13), (-19, 36), (-6, 43), (18, 32),
+                       (33, 18), (27, -4), (7, -11), (-22, -3)):
+            travel = 0.2 + age
+            px = round(x + dx * travel)
+            py = round(y + dy * travel - 33 * age ** 2)
+            if age < 0.45:
+                draw_line(px, py, px - dx // 5, py - dy // 5, 255, 163, 42, alpha)
+            draw_rectangle(px - 1, py - 1, px + 1, py + 1, 223, 75, 27, alpha, filled=True)
+            draw_rectangle(px - 1, py, px, py + 1, 255, 234, 125, alpha, filled=True)
 
     def draw_player_marker(self):
         y = round(self.y)

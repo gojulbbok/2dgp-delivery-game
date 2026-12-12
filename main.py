@@ -3,13 +3,15 @@ from pico2d import (open_canvas, close_canvas, clear_canvas, update_canvas,
 from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE,
                   SDL_SetRenderDrawBlendMode, SDL_BLENDMODE_BLEND,
                   SDL_SetWindowFullscreen, SDL_SetWindowTitle, SDL_WINDOW_FULLSCREEN_DESKTOP,
-                  SDL_RenderSetLogicalSize, SDL_GetError)
+                  SDL_RenderSetLogicalSize, SDL_GetError, SDL_CreateTexture,
+                  SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET,
+                  SDL_GetRenderTarget, SDL_SetRenderTarget)
 import pico2d.pico2d as pico
 import game_world
 from city import (City, Building, WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET,
                   BUILDING_FRONT_OFFSET, BLOCK_HEIGHT, BLOCK_STEP, LONG_BLOCK_SPANS)
 from player import Player
-from hud import draw_game_hud, draw_game_result
+from hud import draw_game_hud, draw_game_result, draw_damage_number
 from road_rules import RoadRules
 from delivery import Deliveries
 from pedestrian import Pedestrian, build_sidewalks
@@ -21,12 +23,35 @@ from opening_ride import OpeningRide
 import random
 
 
-def draw_city_scene(pedestrians, player=None):
+def draw_city_scene(pedestrians, player=None, deliveries=None, marker_opacity=1.0):
     clear_canvas()
-    # 충돌 처리 순서는 유지하면서 오토바이가 차량에 가려지지 않게 그린다.
     game_world.render(foreground=player)
     for pedestrian in pedestrians:
         pedestrian.draw(in_front=True)
+    if deliveries is not None:
+        if marker_opacity > 0:
+            deliveries.draw(opacity=marker_opacity)
+        player.draw_player_marker()
+    if player and player.collision_time > 0:
+        draw_damage_number(player)
+
+
+def draw_play_scene(pedestrians, player, deliveries, shake_frame):
+    dx, dy = player.shake_offset()
+    if not shake_frame or (dx == 0 and dy == 0):
+        draw_city_scene(pedestrians, player, deliveries)
+        return
+
+    # 충돌 순간만 월드를 별도 화면에 그린다. 조금 확대해 흔들릴 때 빈 가장자리를 가린다.
+    previous = SDL_GetRenderTarget(pico.renderer)
+    if SDL_SetRenderTarget(pico.renderer, shake_frame.texture) != 0:
+        draw_city_scene(pedestrians, player, deliveries)
+        return
+    try:
+        draw_city_scene(pedestrians, player, deliveries)
+    finally:
+        SDL_SetRenderTarget(pico.renderer, previous)
+    shake_frame.draw(WIDTH // 2 + dx, HEIGHT // 2 + dy, WIDTH + 8, HEIGHT + 4)
 
 
 def show_title_screen(city, pedestrians):
@@ -74,12 +99,9 @@ def play_opening_ride(ride, pedestrians, deliveries, road_rules):
         if not arrived:
             for obj in background_objects:
                 obj.update(frame_time)
-        draw_city_scene(pedestrians, player)
         marker_opacity = fade_in(elapsed, 0.26, 1.0)
         hud_opacity = fade_in(elapsed, 0.12, 1.0)
-        if marker_opacity > 0:
-            deliveries.draw(opacity=marker_opacity)
-        player.draw_player_marker()
+        draw_city_scene(pedestrians, player, deliveries, marker_opacity)
         if hud_opacity > 0:
             draw_game_hud(player, deliveries, road_rules, opacity=hud_opacity)
         update_canvas()
@@ -254,6 +276,9 @@ def main():
         close_canvas()
         return
 
+    texture = SDL_CreateTexture(pico.renderer, SDL_PIXELFORMAT_RGBA8888,
+                                SDL_TEXTUREACCESS_TARGET, WIDTH, HEIGHT)
+    shake_frame = pico.Image(texture) if texture else None
     result = None
     running = True
     elapsed_time = 0.0
@@ -281,10 +306,11 @@ def main():
                 if not deliveries.remaining:
                     result = True
 
-        draw_city_scene(pedestrians, player)
-        if result is None:
-            deliveries.draw()
-            player.draw_player_marker()
+        elif player.collision_time > 0:
+            # 게임 종료 후에도 마지막 충돌 연출은 끝까지 재생한다.
+            player.advance_impact(frame_time)
+
+        draw_play_scene(pedestrians, player, deliveries if result is None else None, shake_frame)
         draw_game_hud(player, deliveries, road_rules, elapsed_time=elapsed_time)
         if result is not None:
             draw_game_result(deliveries, result)

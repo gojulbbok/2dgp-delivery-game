@@ -18,7 +18,7 @@ GLYPHS = {
     'M': (5, 7, 7, 5, 5), 'S': (7, 4, 7, 1, 7),
     'F': (7, 4, 6, 4, 4), 'P': (7, 5, 7, 4, 4),
     'O': (7, 5, 5, 5, 7), 'X': (5, 5, 2, 5, 5), '$': (3, 6, 7, 3, 6),
-    ' ': (0, 0, 0, 0, 0),
+    ' ': (0, 0, 0, 0, 0), '-': (0, 0, 7, 0, 0),
 }
 
 BORDER = (14, 19, 28, 255)
@@ -27,6 +27,7 @@ PANEL_EDGE = (87, 101, 119, 255)
 TEXT = (240, 246, 250, 255)
 GOLD = ((189, 119, 35, 255), (245, 181, 67, 255), (255, 226, 121, 255))
 PINK = ((144, 49, 78, 255), (227, 78, 111, 255), (255, 153, 165, 255))
+HIT_RED = ((172, 17, 40, 255), (255, 38, 45, 255), (255, 230, 200, 255))
 MINT = ((33, 112, 78, 255), (72, 195, 134, 255), (171, 249, 195, 255))
 ALERT = ((133, 52, 39, 255), (239, 103, 54, 255), (255, 190, 108, 255))
 PANEL_WIDTH = 194
@@ -117,6 +118,23 @@ def draw_stopwatch(elapsed_time, opacity):
     draw_pixel_text(text, 0, 0, (255, 255, 255, alpha), paint)
 
 
+def draw_damage_number(player):
+    # 화살표 옆으로 띄우고 상단 HUD 근처에서는 아래로 보낸다.
+    age = 1 - player.collision_time / player.collision_duration
+    x = round(player.x) + (21 if player.x < WIDTH - 50 else -43)
+    y = round(player.y + (18 if player.y < HEIGHT - 125 else -49) + 22 * age)
+    alpha = round(255 * min(1, (1 - age) * 4))
+
+    def paint(box, color):
+        left, bottom, right, top = (round(value * 1.5) for value in box)
+        margin = 2 if color == BORDER else 0
+        rectangle((x + left - margin, y + bottom - margin,
+                   x + right - 1 + margin, y + top - 1 + margin), (*color[:3], alpha))
+
+    draw_pixel_text('-1', 0, 0, BORDER, paint)
+    draw_pixel_text('-1', 0, 0, (255, 88, 96, 255), paint)
+
+
 def draw_game_hud(player, deliveries, road_rules, *, elapsed_time=0.0, opacity=1.0):
     percent = deliveries.completed * 100 // deliveries.total
     package = ('.+++++.', '+++++++', '##++###', '##++###',
@@ -137,9 +155,12 @@ def draw_game_hud(player, deliveries, road_rules, *, elapsed_time=0.0, opacity=1
     heat = round(road_rules.crime)
     draw_panel(right - panel_step, 'CRIME', f'{heat}/{road_rules.max_crime}',
                road_rules.crime, road_rules.max_crime, ALERT, warning, continuous=True, opacity=opacity)
+    hit_elapsed = player.collision_duration - player.collision_time
+    hit_flash = player.collision_time > 0 and int(hit_elapsed * 8) % 2 == 0
+    durability_palette = HIT_RED if hit_flash else PINK
     draw_panel(right, 'DURABILITY',
                f'{player.durability}/{player.max_durability}',
-               player.durability, player.max_durability, PINK, heart, opacity=opacity)
+               player.durability, player.max_durability, durability_palette, heart, opacity=opacity)
 
 
 def draw_game_result(deliveries, completed):
