@@ -1,3 +1,5 @@
+from functools import partial
+
 from pico2d import (open_canvas, close_canvas, clear_canvas, update_canvas,
                     get_events, get_time, delay)
 from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE,
@@ -11,7 +13,7 @@ import game_world
 from city import (City, Building, WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET,
                   BUILDING_FRONT_OFFSET, BLOCK_HEIGHT, BLOCK_STEP, LONG_BLOCK_SPANS)
 from player import Player
-from hud import draw_game_hud, draw_game_result, draw_damage_number
+from hud import draw_game_hud, draw_game_result, draw_damage_number, draw_delivery_rewards
 from road_rules import RoadRules
 from delivery import Deliveries
 from pedestrian import Pedestrian, build_sidewalks
@@ -25,13 +27,18 @@ import random
 
 def draw_city_scene(pedestrians, player=None, deliveries=None, marker_opacity=1.0):
     clear_canvas()
-    game_world.render(foreground=player)
+    # 배달 영역은 노면에, 화살표와 보상은 차량 위에 그린다.
+    zones = None
+    if deliveries is not None and marker_opacity > 0:
+        zones = partial(deliveries.draw_zones, opacity=marker_opacity)
+    game_world.render(foreground=player, after_background=zones)
     for pedestrian in pedestrians:
         pedestrian.draw(in_front=True)
     if deliveries is not None:
         if marker_opacity > 0:
-            deliveries.draw(opacity=marker_opacity)
+            deliveries.draw_arrows(opacity=marker_opacity)
         player.draw_player_marker()
+        draw_delivery_rewards(deliveries)
     if player and player.collision_time > 0:
         draw_damage_number(player)
 
@@ -306,13 +313,16 @@ def main():
                 if not deliveries.remaining:
                     result = True
 
-        elif player.collision_time > 0:
-            # 게임 종료 후에도 마지막 충돌 연출은 끝까지 재생한다.
-            player.advance_impact(frame_time)
+        else:
+            # 도착 기록과 게임을 멈춘 상태에서 마지막 연출만 끝까지 재생한다.
+            deliveries.advance_rewards(frame_time)
+            if player.collision_time > 0:
+                player.advance_impact(frame_time)
 
-        draw_play_scene(pedestrians, player, deliveries if result is None else None, shake_frame)
+        show_result = result is False or (result is True and not deliveries.rewards)
+        draw_play_scene(pedestrians, player, None if show_result else deliveries, shake_frame)
         draw_game_hud(player, deliveries, road_rules, elapsed_time=elapsed_time)
-        if result is not None:
+        if show_result:
             draw_game_result(deliveries, result)
         update_canvas()
         delay(0.001)

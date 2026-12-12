@@ -19,6 +19,7 @@ GLYPHS = {
     'F': (7, 4, 6, 4, 4), 'P': (7, 5, 7, 4, 4),
     'O': (7, 5, 5, 5, 7), 'X': (5, 5, 2, 5, 5), '$': (3, 6, 7, 3, 6),
     ' ': (0, 0, 0, 0, 0), '-': (0, 0, 7, 0, 0),
+    '+': (0, 2, 7, 2, 0), '!': (2, 2, 2, 0, 2),
 }
 
 BORDER = (14, 19, 28, 255)
@@ -118,21 +119,46 @@ def draw_stopwatch(elapsed_time, opacity):
     draw_pixel_text(text, 0, 0, (255, 255, 255, alpha), paint)
 
 
+def draw_outlined_text(text, x, y, fill, alpha, scale=1.5):
+    def paint(box, color):
+        left, bottom, right, top = (round(value * scale) for value in box)
+        margin = 2 if color == BORDER else 0
+        rectangle((x + left - margin, y + bottom - margin,
+                   x + right - 1 + margin, y + top - 1 + margin), (*color[:3], alpha))
+
+    draw_pixel_text(text, 0, 0, BORDER, paint)
+    draw_pixel_text(text, 0, 0, fill, paint)
+
+
 def draw_damage_number(player):
     # 화살표 옆으로 띄우고 상단 HUD 근처에서는 아래로 보낸다.
     age = 1 - player.collision_time / player.collision_duration
     x = round(player.x) + (21 if player.x < WIDTH - 50 else -43)
     y = round(player.y + (18 if player.y < HEIGHT - 125 else -49) + 22 * age)
     alpha = round(255 * min(1, (1 - age) * 4))
+    draw_outlined_text('-1', x, y, (255, 88, 96, 255), alpha)
 
-    def paint(box, color):
-        left, bottom, right, top = (round(value * 1.5) for value in box)
-        margin = 2 if color == BORDER else 0
-        rectangle((x + left - margin, y + bottom - margin,
-                   x + right - 1 + margin, y + top - 1 + margin), (*color[:3], alpha))
 
-    draw_pixel_text('-1', 0, 0, BORDER, paint)
-    draw_pixel_text('-1', 0, 0, (255, 88, 96, 255), paint)
+def draw_delivery_rewards(deliveries):
+    for x, y, elapsed in deliveries.rewards:
+        age = elapsed / deliveries.reward_duration
+        alpha = round(255 * min(1, (1 - age) * 4))
+        # 위쪽 도로에서는 HUD 아래, 나머지는 파란 화살표 위에 띄운다.
+        x = max(58, min(WIDTH - 58, x))
+        y += -88 if y > HEIGHT - 190 else 70
+        y += round(21 * (1 - (1 - age) ** 3))
+
+        # 체크 표시의 짧은 획부터 차례대로 그린다.
+        check = ((0, 3), (1, 2), (2, 1), (3, 0), (4, 1),
+                 (5, 2), (6, 3), (7, 4), (8, 5), (9, 6))
+        for margin, color in ((2, BORDER), (0, (62, 252, 146, 255))):
+            for dx, dy in check[:4 + int(elapsed * 60)]:
+                left, bottom = x - 49 + dx * 2, y + 19 + dy * 2
+                rectangle((left - margin, bottom - margin, left + 3 + margin, bottom + 3 + margin),
+                          (*color[:3], alpha))
+        draw_outlined_text('DELIVERY!', x - 21, y + 21, MINT[2], alpha, scale=1)
+        amount = f'+$ {deliveries.payout:,}'
+        draw_outlined_text(amount, x - (len(amount) * 12 - 3) // 2, y, GOLD[2], alpha)
 
 
 def draw_game_hud(player, deliveries, road_rules, *, elapsed_time=0.0, opacity=1.0):
@@ -149,7 +175,7 @@ def draw_game_hud(player, deliveries, road_rules, *, elapsed_time=0.0, opacity=1
                '+++#+++', '+++++++')
     panel_step = round(PANEL_WIDTH * HUD_SCALE) + 10
     right = WIDTH - panel_step
-    draw_panel(10 + panel_step, 'CASH', f'$ {deliveries.earned:,}', 0, 0,
+    draw_panel(10 + panel_step, 'CASH', f'$ {deliveries.displayed_cash:,}', 0, 0,
                MINT, banknote, opacity=opacity)
     draw_stopwatch(elapsed_time, opacity)
     heat = round(road_rules.crime)
