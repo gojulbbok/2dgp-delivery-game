@@ -1,5 +1,5 @@
 import random
-from pico2d import load_image
+from pico2d import draw_rectangle, load_image
 from city import (WIDTH, HEIGHT, ASSETS, STREET_CAR_HEIGHT, STREET_HEIGHT,
                   STREET_LANE_OFFSET, overlaps)
 
@@ -142,6 +142,10 @@ class Car:
             scale = min(self.width / source_width, self.height / source_height)
             draw_width = round(source_width * scale)
             draw_height = round(source_height * scale)
+        ground = self.y - draw_height / 2
+        half = draw_width / 2
+        draw_rectangle(self.x - half + 2, ground - 1, self.x + half + 1, ground + 2,
+                       18, 22, 30, 105, filled=True)
         self.image.clip_composite_draw(*clip, 0, flip, self.x, self.y,
                                        draw_width, draw_height)
 

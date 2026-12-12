@@ -1,6 +1,12 @@
 from pathlib import Path
+from random import Random
+
+import pico2d.pico2d as pico
 from pico2d import draw_rectangle, load_image
-from sdl2 import SDL_SetTextureAlphaMod, SDL_SetTextureBlendMode, SDL_BLENDMODE_BLEND
+from sdl2 import (SDL_BLENDMODE_BLEND, SDL_CreateTexture, SDL_GetRenderTarget,
+                  SDL_PIXELFORMAT_RGBA8888, SDL_Rect, SDL_RenderSetClipRect,
+                  SDL_SetRenderTarget, SDL_SetTextureAlphaMod, SDL_SetTextureBlendMode,
+                  SDL_SetTextureColorMod, SDL_TEXTUREACCESS_TARGET)
 
 WIDTH, HEIGHT = 1280, 720
 BLOCK_HEIGHT = 92
@@ -58,12 +64,16 @@ class City:
         self.work_zones = []
         self.parked_trucks = []
         curb_overlap = STREET_LANE_OFFSET - STREET_CAR_HEIGHT // 2
-        for row, bottom in enumerate(self.street_bottoms):
-            for index, (left, right) in enumerate(LONG_BLOCK_SPANS):
-                lower_truck = (row + index) % 2 == 0
-                lower_x = (left + right) // 2
-                # 위쪽은 화단과 다음 가로수 사이의 빈 보도를 이용한다.
-                upper_x = left + (112 if (row + index) % 2 == 0 else 217)
+        # 아래쪽 차로는 낮은 상가 뒤로 맞추고, 출발 차로의 트럭은 첫 대로 너머에 둔다.
+        # 아래에서 위 순서로 (아래 차로 x, 위 차로 x, 아래쪽이 택배차인지).
+        parking = (
+            ((274, 356, True), (875, 518, False)),
+            ((479, 333, False), (810, 970, True)),
+            ((491, 292, True), (799, 932, False)),
+            ((395, 513, False), (1004, 801, True)),
+        )
+        for bottom, pairs in zip(self.street_bottoms, parking):
+            for lower_x, upper_x, lower_truck in pairs:
                 for x, upper, parked in ((lower_x, False, lower_truck),
                                          (upper_x, True, not lower_truck)):
                     width, height = (42, 23) if parked else (40, 18)
@@ -87,33 +97,38 @@ class City:
                         self.parked_trucks.append((box, 'h' if upper else ''))
                     else:
                         self.work_zones.append(box)
-        self.plants = {}
-        for block in self.blocks:
-            self.plants[block] = self.place_plants(block)
+        self.furniture = {block: self.place_furniture(block) for block in self.blocks}
         self.parked_truck_image = load_image(str(ASSETS / 'parked_delivery_truck_v1.png'))
         self.parked_truck_clip = (286, 65, 1219, 695)
         self.work_zone_image = load_image(str(ASSETS / 'road_maintenance_v1.png'))
         self.work_zone_clip = (93, 110, 1749, 571)
+        self.ground = self.make_ground()
 
-
-    def place_plants(self, block):
+    def place_furniture(self, block):
         left, bottom, right, _ = block
-        plants = []
+        furniture = []
         occupied = self.obstacle_draw_boxes[:]
-        # 가로수·화단을 도로 쪽에 모으고, 가게 앞 보행 통로와 모서리는 비워 둔다.
-        for kind, start, half in (('tree', 38, 11), ('flowers', 76, 13)):
-            for preferred in range(left + start, right - 25, 105):
-                for shift in (0, -15, 15, -28, 28):
-                    x = preferred + shift
-                    if not left + 22 + half <= x <= right - 22 - half:
-                        continue
-                    margin = (x - half - 3, bottom + 2, x + half + 3, bottom + 24)
-                    if any(overlaps(margin, box) for box in occupied):
-                        continue
-                    plants.append((kind, x))
-                    occupied.append(margin)
-                    break
-        return plants
+        # 블록마다 가로 시설의 간격을 달리하고 보행로와 장애물 주변은 비운다.
+        rng = Random(bottom * WIDTH + left)
+        kinds = ['tree', 'flowers', 'tree', 'bench', 'hydrant', 'bin', 'lamp']
+        rng.shuffle(kinds)
+        if right - left > 200 and bottom > 0:
+            kinds[kinds.index('bin')] = 'sign'
+        for i, preferred in enumerate(range(left + 41, right - 24, 48)):
+            kind = kinds[i % len(kinds)]
+            half = {'tree': 11, 'flowers': 13, 'bench': 12, 'lamp': 6, 'sign': 12}.get(kind, 5)
+            preferred += rng.randint(-6, 6)
+            for shift in (0, -10, 10, -18, 18):
+                x = preferred + shift
+                if not left + 22 + half <= x <= right - 22 - half:
+                    continue
+                margin = (x - half - 3, bottom + 2, x + half + 3, bottom + 24)
+                if any(overlaps(margin, box) for box in occupied):
+                    continue
+                furniture.append((kind, x))
+                occupied.append(margin)
+                break
+        return furniture
 
     def pedestrian_in_front(self, x, y):
         return any(left <= x <= right and bottom <= y < bottom + BUILDING_FRONT_OFFSET
@@ -168,9 +183,80 @@ class City:
             shift = max(shift, needed * weight)
         return lane + direction * shift
 
-    def draw(self):
-        # 애비뉴와 스트리트가 교차하는 짙은 아스팔트 바탕.
-        rectangle((0, 0, WIDTH, HEIGHT), (59, 62, 63, 255))
+    def make_ground(self):
+        # 도로와 보도는 한 번만 그려 둔다. 렌더 타깃을 지원하지 않으면 직접 그린다.
+        texture = SDL_CreateTexture(pico.renderer, SDL_PIXELFORMAT_RGBA8888,
+                                    SDL_TEXTUREACCESS_TARGET, WIDTH, HEIGHT)
+        if not texture:
+            return None
+        ground = pico.Image(texture)
+        previous = SDL_GetRenderTarget(pico.renderer)
+        if SDL_SetRenderTarget(pico.renderer, texture) != 0:
+            return None
+        try:
+            self.draw_ground()
+        finally:
+            SDL_SetRenderTarget(pico.renderer, previous)
+        return ground
+
+    def draw_asphalt(self):
+        rng = Random(902)
+        # 보수 자국과 철제 맨홀은 차선 표시보다 어둡게 그린다.
+        covers = [(left + rng.choice((24, 66)), y + rng.randrange(27, 64))
+                  for left in AVENUE_LEFTS for y in range(0, HEIGHT, BLOCK_STEP)
+                  if rng.random() < 0.63]
+        for bottom in self.street_bottoms:
+            for left, right in LONG_BLOCK_SPANS:
+                x = rng.randrange(left + 50, right - 50)
+                y = bottom + rng.choice((17, 47))
+                rectangle((x - 18, y - 6, x + 21, y + 6), (53, 58, 66, 255))
+                rectangle((x - 17, y - 5, x + 21, y + 7), (57, 61, 69, 255))
+                covers.append((x, y))
+        # 캐시를 쓸 수 없는 환경에서는 매 프레임 그릴 노면 무늬 수를 줄인다.
+        speckles = 17000 if SDL_GetRenderTarget(pico.renderer) else 600
+        for _ in range(speckles):
+            x, y = rng.randrange(WIDTH), rng.randrange(HEIGHT)
+            shade = rng.choice((-7, -4, 4, 7))
+            rectangle((x, y, x + rng.randrange(3), y), (61 + shade, 65 + shade, 73 + shade, 255))
+        for x, y in covers:
+            for dy, radius in enumerate((3, 5, 6, 6, 6, 5, 3)):
+                line = y + dy - 3
+                rectangle((x - radius, line, x + radius, line), (37, 41, 49, 255))
+                if 0 < dy < 6:
+                    rectangle((x - radius + 1, line, x + radius - 1, line), (83, 87, 91, 255))
+            for dx in (-3, 0, 3):
+                rectangle((x + dx, y - 1, x + dx, y + 1), (44, 48, 56, 255))
+
+    def draw_sidewalk(self, block):
+        left, bottom, right, top = block
+        rng = Random(left + bottom * WIDTH + 1)
+        # 위쪽과 왼쪽에서 오는 빛에 맞춰 연석의 턱과 배수로를 표현한다.
+        rectangle((left - 3, bottom - 4, right + 4, top + 2), (30, 33, 41, 105))
+        rectangle((left, bottom - 2, right + 1, top), (69, 65, 64, 255))
+        rectangle((left, bottom + 1, right, top), (193, 185, 167, 255))
+        rectangle((left + 2, bottom + 3, right - 2, top - 2), (131, 128, 121, 255))
+        for x in range(left + 3, right - 2, 17):
+            edge = min(x + 15, right - 3)
+            for y in range(bottom + 4, top - 2, 14):
+                if x > left + 15 and x + 15 < right - 15 and y >= bottom + 32:
+                    continue
+                tone = rng.randint(-6, 6)
+                end = min(y + 12, top - 3)
+                rectangle((x, y, edge, end), (172 + tone, 166 + tone, 151 + tone, 255))
+                rectangle((x, end, edge, end), (191, 184, 167, 255))
+            rectangle((x, bottom + 1, x, bottom + 2), (131, 126, 116, 255))
+        rectangle((left + 15, bottom + 31, right - 15, top - 2), (121, 119, 111, 255))
+        rectangle((left + 17, bottom + 27, right - 11, bottom + 31), (46, 40, 44, 88))
+        rectangle((left + 19, bottom + 25, right - 9, bottom + 26), (46, 40, 44, 42))
+        if bottom > 0:
+            x = left + rng.choice((26, right - left - 39))
+            rectangle((x, bottom - 4, x + 12, bottom), (33, 37, 42, 255))
+            for dx in range(1, 13, 2):
+                rectangle((x + dx, bottom - 3, x + dx, bottom - 1), (100, 99, 93, 255))
+
+    def draw_ground(self):
+        rectangle((0, 0, WIDTH, HEIGHT), (61, 65, 73, 255))
+        self.draw_asphalt()
         for left in AVENUE_LEFTS:
             self.draw_centerline(left + AVENUE_WIDTH // 2, horizontal=False)
         for bottom in self.street_bottoms:
@@ -194,40 +280,19 @@ class City:
 
         # 블록 전체는 통행할 수 없는 영역 그대로 두고 돌 보도로 표현한다.
         for block in self.blocks:
-            left, bottom, right, top = block
-            rectangle((left, bottom, right, top), (93, 91, 86, 255))
-            rectangle((left + 3, bottom + 3, right - 3, top - 3), (166, 158, 141, 255))
-            for x in range(left + 24, right - 3, 24):
-                rectangle((x, bottom + 4, x + 1, top - 4), (146, 139, 126, 255))
-            for y in range(bottom + 24, top - 3, 24):
-                rectangle((left + 4, y, right - 4, y + 1), (146, 139, 126, 255))
-            # 건물 앞 보도와 뒤쪽 건물 부지를 색으로 구분한다.
-            rectangle((left + 15, bottom + 29, right - 15, top - 15), (133, 126, 114, 255))
-            rectangle((left + 15, bottom + 27, right - 15, bottom + 29), (112, 106, 96, 255))
-            # 보도를 가로질러 이어지는 보행 공간과 도로 쪽 식재 구역.
-            rectangle((left + 6, bottom + 23, right - 6, bottom + 28), (181, 173, 156, 255))
-            for kind, x in self.plants[block]:
+            self.draw_sidewalk(block)
+            bottom = block[1]
+            for kind, x in self.furniture[block]:
                 if kind == 'tree':
+                    rectangle((x - 5, bottom + 3, x + 14, bottom + 9), (47, 43, 38, 75))
                     rectangle((x - 9, bottom + 3, x + 9, bottom + 12), (69, 65, 59, 255))
                     rectangle((x - 8, bottom + 4, x + 8, bottom + 11), (201, 190, 169, 255))
                     rectangle((x - 6, bottom + 5, x + 6, bottom + 10), (88, 62, 45, 255))
                     self.tree.clip_draw(249, 269, 699, 787, x, bottom + 13, 21, 22)
-                else:
+                elif kind == 'flowers':
                     self.draw_flowerbed(x, bottom + 10)
-
-            # 도로와 만나는 보도 가장자리.
-            rectangle((left, bottom, right, bottom + 3), (202, 194, 177, 255))
-            rectangle((left, top - 3, right, top), (113, 109, 100, 255))
-
-        # 교차로의 네 모서리에서 가로·세로 보행 신호를 함께 표시한다.
-        for left in AVENUE_LEFTS:
-            for bottom in self.street_bottoms:
-                right = left + AVENUE_WIDTH
-                top = bottom + STREET_HEIGHT
-                self.draw_signal(left - 6, bottom - 8, 1, horizontal=False)
-                self.draw_signal(right + 6, top + 8, -1, horizontal=False)
-                self.draw_signal(left - 6, top + 8, -1, horizontal=True)
-                self.draw_signal(right + 6, bottom - 8, 1, horizontal=True)
+                else:
+                    self.draw_furniture(kind, x, bottom + 6)
 
         # 차량이 멈추는 위치를 진행 방향별로 표시한다.
         stop_paint = (183, 181, 171, 255)
@@ -243,6 +308,23 @@ class City:
                     low, high = (left, middle) if direction > 0 else (middle, left + AVENUE_WIDTH)
                     rectangle((low + 2, y - 1, high - 2, y + 1), stop_paint)
 
+    def draw(self):
+        if self.ground:
+            self.ground.draw(WIDTH // 2, HEIGHT // 2)
+        else:
+            self.draw_ground()
+
+        for left in AVENUE_LEFTS:
+            for bottom in self.street_bottoms:
+                right = left + AVENUE_WIDTH
+                top = bottom + STREET_HEIGHT
+                self.draw_signal(left - 6, bottom - 8, 1, horizontal=False)
+                self.draw_signal(right + 6, top + 8, -1, horizontal=False)
+                self.draw_signal(left - 6, top + 8, -1, horizontal=True)
+                self.draw_signal(right + 6, bottom - 8, 1, horizontal=True)
+
+        for left, bottom, right, _ in self.obstacle_draw_boxes:
+            rectangle((left + 2, bottom - 1, right, bottom + 2), (18, 22, 30, 100))
         for box in self.work_zones:
             self.draw_work_zone(box)
         for (left, bottom, right, top), flip in self.parked_trucks:
@@ -275,6 +357,64 @@ class City:
         self.work_zone_image.clip_draw(*self.work_zone_clip,
                                        (left + right) / 2, (bottom + top) / 2,
                                        right - left, top - bottom)
+
+    def draw_furniture(self, kind, x, y):
+        iron = (36, 47, 51, 255)
+        highlight = (132, 149, 142, 255)
+
+        def paint(left, bottom, right, top, color):
+            rectangle((x + left, y + bottom, x + right, y + top), color)
+
+        paint(-3, -1, 7, 1, (51, 45, 43, 90))
+        if kind == 'bench':
+            for dx in (-8, 7):
+                paint(dx, 0, dx + 1, 9, iron)
+            for dy in (3, 6, 9):
+                paint(-10, dy - 1, 10, dy + 1, (83, 52, 41, 255))
+                paint(-9, dy, 9, dy, (184, 101, 53, 255))
+                paint(-9, dy + 1, 9, dy + 1, (229, 162, 89, 255))
+            for dx in (-10, 9):
+                paint(dx, 2, dx + 1, 6, iron)
+        elif kind == 'hydrant':
+            paint(-3, 0, 3, 1, iron)
+            paint(-2, 2, 2, 10, (109, 44, 34, 255))
+            paint(-4, 5, 4, 7, (142, 47, 32, 255))
+            paint(-2, 2, 0, 10, (218, 64, 36, 255))
+            paint(-3, 8, 3, 9, (246, 102, 51, 255))
+            paint(-1, 5, 0, 6, (255, 188, 109, 255))
+            paint(-1, 11, 1, 11, iron)
+        elif kind == 'bin':
+            paint(-4, 0, 4, 11, iron)
+            paint(-3, 1, 3, 8, (52, 94, 84, 255))
+            for dx in (-3, -1, 1):
+                paint(dx, 2, dx, 8, (83, 126, 104, 255))
+            paint(-5, 10, 5, 11, (46, 62, 61, 255))
+            paint(-4, 11, 3, 11, highlight)
+        elif kind == 'sign':
+            from hud import GLYPHS
+
+            paint(-1, 0, 0, 15, iron)
+            paint(0, 2, 0, 14, highlight)
+            paint(-11, 12, 11, 21, iron)
+            paint(-10, 13, 10, 20, (26, 101, 77, 255))
+            paint(-10, 20, 10, 20, (88, 165, 125, 255))
+            name = f'{40 + y // BLOCK_STEP} ST'
+            for index, char in enumerate(name):
+                for row, bits in enumerate(GLYPHS[char]):
+                    for col in range(3):
+                        if bits & (4 >> col):
+                            dx = index * 4 + col - 9
+                            paint(dx, 18 - row, dx, 18 - row, (235, 240, 210, 255))
+        elif kind == 'lamp':
+            paint(-2, 0, 2, 2, iron)
+            paint(-1, 3, 1, 18, iron)
+            paint(-1, 4, -1, 16, highlight)
+            paint(-3, 17, 3, 22, iron)
+            paint(-2, 18, 2, 21, (241, 186, 94, 255))
+            paint(-1, 19, 1, 21, (255, 245, 197, 255))
+            paint(-4, 22, 4, 22, iron)
+            paint(-2, 23, 2, 23, iron)
+            paint(0, 24, 0, 24, iron)
 
     def draw_flowerbed(self, x, y):
         rectangle((x - 13, y - 6, x + 13, y + 5), (55, 44, 40, 255))
@@ -363,25 +503,75 @@ class Building:
         self.player = player
         self.block_area = block_area
         self.kind = kind
+        # 주차 차량을 위해 낮춘 지붕은 비워 둔다.
+        self.water_tower = kind == 'green_store' and box[3] - box[1] >= 65
         filename, self.clip = Building.sprites[kind]
         if kind not in Building.images:
             image = load_image(str(ASSETS / filename))
             SDL_SetTextureBlendMode(image.texture, SDL_BLENDMODE_BLEND)
+            SDL_SetTextureColorMod(image.texture, 235, 237, 240)
             Building.images[kind] = image
         self.image = Building.images[kind]
 
     def update(self, frame_time):
         pass
 
+    def draw_water_tower(self, x, y, alpha):
+        # 목재 물탱크와 철제 받침을 옥상의 왼쪽에 얹는다.
+        def paint(left, bottom, right, top, color):
+            rectangle((x + left, y + bottom, x + right, y + top), (*color, alpha))
+
+        steel = (41, 43, 50)
+        for dx in (-5, 4):
+            paint(dx, 0, dx + 1, 5, steel)
+        paint(-7, 5, 7, 17, steel)
+        paint(-6, 6, 5, 16, (145, 82, 50))
+        paint(-5, 6, -3, 16, (193, 128, 70))
+        paint(3, 6, 5, 16, (98, 59, 47))
+        for band in (7, 11, 15):
+            paint(-6, band, 6, band, (66, 57, 53))
+            paint(-5, band, -2, band, (125, 114, 96))
+        for row, half in enumerate((8, 6, 4, 2, 0)):
+            paint(-half, 17 + row, half, 17 + row, steel)
+            if row < 4:
+                paint(-half + 1, 17 + row, 0, 17 + row, (99, 111, 119))
+
     def draw(self):
-        # 진입 전에는 모든 건물을 살짝 투명하게 그린다.
-        # 같은 블록의 건물은 하나의 영역을 기준으로 함께 가린다.
-        behind = overlaps(self.player.bounds(), self.block_area)
-        # 가려진 상태에서 충돌하면 멈춰 있는 동안 뒤편 상황을 보여준다.
-        if behind and self.player.collision_time > 0:
-            alpha = 85
-        else:
-            alpha = 255 if behind else 135
+        x1, y1, x2, y2 = self.box
+        # 오토바이가 지붕에 접근하면 미리 비춰서 인접한 건물 사이에서도 시야를 유지한다.
+        alpha = 255
+        if self.player.visible:
+            dx = max(x1 - self.player.x, self.player.x - x2, 0)
+            roof = y2 + 16 if self.water_tower else y2
+            dy = max(self.player.y - roof, y1 - self.player.y, 0)
+            distance = max((dx - 19) / 53, (dy - 15) / 30)
+            if distance < 1:
+                t = max(0, distance)
+                alpha = round(55 + 200 * t * t * (3 - 2 * t))
+        if self.water_tower:
+            self.draw_water_tower(x1 + 17, y2 - 5, max(0, (alpha - 55) * 255 // 200))
+        if alpha == 255:
+            self.draw_sprite(255)
+            return
+
+        # 도로 경계 아래 16픽셀에서만 투명도를 점차 복구해 가게 입구는 선명하게 둔다.
+        curb = y1 + BLOCK_HEIGHT - BUILDING_FRONT_OFFSET
+        try:
+            self.draw_band(curb, y2, alpha)
+            for offset in range(0, 16, 4):
+                opacity = alpha + (255 - alpha) * (offset + 2) // 16
+                self.draw_band(curb - offset - 4, curb - offset, opacity)
+            self.draw_band(y1, curb - 16, 255)
+        finally:
+            SDL_RenderSetClipRect(pico.renderer, None)
+
+    def draw_band(self, bottom, top, alpha):
+        if top > bottom:
+            clip = SDL_Rect(0, HEIGHT - top, WIDTH, top - bottom)
+            SDL_RenderSetClipRect(pico.renderer, clip)
+            self.draw_sprite(alpha)
+
+    def draw_sprite(self, alpha):
         x1, y1, x2, y2 = self.box
         SDL_SetTextureAlphaMod(self.image.texture, alpha)
         self.image.clip_draw(*self.clip, (x1 + x2) / 2, (y1 + y2) / 2,

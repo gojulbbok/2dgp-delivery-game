@@ -165,15 +165,27 @@ def main():
         pedestrians.append(pedestrian)
         game_world.add_object(pedestrian, 1)
 
-    building_types = (('brick', 70, 129), ('apartment', 96, 145),
-                      ('store', 98, 125), ('cafe', 76, 135),
-                      ('tall_brick', 76, 150), ('green_store', 98, 137),
-                      ('brownstone', 55, 145), ('warehouse', 68, 150))
-    diner = ('diner', 110, 81 * 1.2)
-    edge_buildings = (('tall_brick', 76, 150), ('warehouse', 68, 150),
-                      ('brownstone', 55, 145), ('apartment', 76, 145))
+    # 위에서 아래 순서. 각 행을 따라 상점가와 주거가의 건물 조합을 바꾼다.
+    streets = (
+        (('diner', 'green_store', 'brick', 'apartment', 'cafe'),
+         ('warehouse', 'store', 'brownstone', 'cafe', 'tall_brick')),
+        (('apartment', 'brownstone', 'store', 'tall_brick', 'brick'),
+         ('cafe', 'green_store', 'warehouse', 'apartment', 'diner')),
+        (('diner', 'warehouse', 'brick', 'green_store', 'brownstone'),
+         ('tall_brick', 'store', 'apartment', 'brick', 'cafe')),
+        (('green_store', 'cafe', 'tall_brick', 'store', 'warehouse'),
+         ('tall_brick', 'green_store', 'brownstone', 'warehouse', 'diner')),
+        (('diner', 'brick', 'apartment', 'brownstone', 'green_store'),
+         ('brownstone', 'apartment', 'store', 'cafe', 'brick')),
+    )
+    # 각 건물의 기본 폭과 화면 높이. 낮은 상가 뒤로는 도로가 보인다.
+    dimensions = {
+        'brick': (70, 79), 'apartment': (96, 88), 'store': (98, 61),
+        'cafe': (76, 78), 'tall_brick': (76, 94), 'green_store': (98, 65),
+        'brownstone': (55, 85), 'warehouse': (68, 92), 'diner': (110, 59),
+    }
+    edge_buildings = ('tall_brick', 'warehouse', 'brownstone', 'apartment')
     gap = 1
-    height_reference_gap = 3
     block_inset = 15
     for block_index, (left, bottom, right, top) in enumerate(city.blocks):
         start = left + block_inset
@@ -185,44 +197,40 @@ def main():
             edge_index = (block_index // 4 + (2 if left else 0)) % len(edge_buildings)
             inner = edge_buildings[edge_index]
             outer = edge_buildings[(edge_index + 1) % len(edge_buildings)]
-            row_width = inner[1] + outer[1] + gap
+            row_width = dimensions[inner][0] + dimensions[outer][0] + gap
             if left == 0:
                 start = end - row_width
-                selected = (outer, inner)
+                kinds = (outer, inner)
             else:
                 end = start + row_width
-                selected = (inner, outer)
+                kinds = (inner, outer)
+            selected = [(kind, *dimensions[kind]) for kind in kinds]
         else:
-            selected = [building_types[(block_index * 2 + i) % len(building_types)]
-                        for i in range(5)]
-            # 맨 위가 1행이다. 홀수 행은 왼쪽 끝, 짝수 행은 오른쪽 끝에 식당을 둔다.
-            row_from_top = 1 + (HEIGHT - top) // BLOCK_STEP
-            if row_from_top % 2 == 1 and (left, right) == LONG_BLOCK_SPANS[0]:
-                selected[0] = diner
-            elif row_from_top % 2 == 0 and (left, right) == LONG_BLOCK_SPANS[-1]:
-                selected[-1] = diner
-            # 같은 건물도 블록과 위치에 따라 폭이 조금씩 다르다.
+            row = (HEIGHT - top) // BLOCK_STEP
+            column = LONG_BLOCK_SPANS.index((left, right))
             width_factors = (0.92, 1.06, 0.97, 1.08, 0.95)
-            selected = [(kind, round(width * width_factors[(block_index + i * 2) % 5]), height)
-                        for i, (kind, width, height) in enumerate(selected)]
+            selected = []
+            for i, kind in enumerate(streets[row][column]):
+                width, height = dimensions[kind]
+                factor = width_factors[(block_index + i * 2) % len(width_factors)]
+                selected.append((kind, round(width * factor), height))
 
         # 간격을 먼저 빼고 남은 폭을 각 건물의 폭에 비례해 나눈다.
         total_width = sum(width for _, width, _ in selected)
         gap_count = len(selected) - 1
         available_width = end - start - gap * gap_count
         width_scale = available_width / total_width
-        # 간격을 좁혀도 기존 건물 높이는 3픽셀 간격일 때의 비율을 유지한다.
-        height_scale = 0.72
-        if not is_short_block:
-            height_reference_width = end - start - height_reference_gap * gap_count
-            height_scale *= min(1.0, height_reference_width / total_width)
         used_width = 0
         placements = []
         for index, (kind, width, height) in enumerate(selected):
             x = start + index * gap + round(used_width * width_scale)
             used_width += width
             right_edge = start + index * gap + round(used_width * width_scale)
-            box = (x, building_bottom, right_edge, building_bottom + height * height_scale)
+            # 낮은 지붕 위로 주차 차량의 바퀴와 공사 표지가 잘리지 않도록 한다.
+            for x1, y1, x2, _ in city.obstacle_draw_boxes:
+                if x1 < right_edge and x2 > x and top - 4 <= y1 <= top + 3:
+                    height = min(height, y1 - building_bottom - 1)
+            box = (x, building_bottom, right_edge, building_bottom + height)
             placements.append((kind, box))
 
         block_area = (left, building_bottom, right, max(box[3] for _, box in placements))
