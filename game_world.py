@@ -1,6 +1,11 @@
 world = [[], [], []]
 
 
+def clear():
+    for layer in world:
+        layer.clear()
+
+
 def add_object(obj, depth=0):
     world[depth].append(obj)
 

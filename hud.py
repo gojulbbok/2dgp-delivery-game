@@ -1,4 +1,5 @@
 from city import HEIGHT, WIDTH, rectangle
+from title_screen import TITLE, centered_letters
 
 
 GLYPHS = {
@@ -189,30 +190,82 @@ def draw_game_hud(player, deliveries, road_rules, *, elapsed_time=0.0, opacity=1
                player.durability, player.max_durability, durability_palette, heart, opacity=opacity)
 
 
-def draw_game_result(deliveries, completed):
-    center_x, center_y = WIDTH // 2, HEIGHT // 2
-    left, right = center_x - 250, center_x + 250
-    bottom, top = center_y - 66, center_y + 66
-    title = 'ALL DELIVERIES COMPLETE' if completed else 'DELIVERY FAILED'
-    accent = MINT[2] if completed else ALERT[2]
+def label(text, x, y, color, pixel=2):
+    for left, bottom, _ in centered_letters(text, y, pixel, x):
+        rectangle((left, bottom, left + pixel - 1, bottom + pixel - 1), color)
 
-    rectangle((0, 0, WIDTH, HEIGHT), (14, 19, 28, 145))
-    rectangle((left + 4, bottom - 4, right + 4, top - 4), (12, 16, 23, 190))
-    rectangle((left, bottom, right, top), BORDER)
-    rectangle((left + 3, bottom + 3, right - 3, top - 3), PANEL)
-    rectangle((left + 3, top - 6, right - 3, top - 3), accent)
 
-    def centered_text(text, y, scale, color):
-        x = center_x - (len(text) * 8 - 2) * scale // 2
+def keycap(key, x, y, color):
+    half = 7 + len(key) * 6
+    rectangle((x - half, y - 5, x + half, y + 18), (*PANEL_EDGE[:3], color[3]))
+    rectangle((x - half, y - 2, x + half, y + 18), color)
+    label(key, x, y + 1, (*BORDER[:3], color[3]))
 
-        def paint(box, fill):
-            x1, y1, x2, y2 = box
-            rectangle((x + x1 * scale, y + y1 * scale,
-                       x + x2 * scale, y + y2 * scale), fill)
 
-        draw_pixel_text(text, 0, 0, color, paint)
+def draw_controls(total, opacity):
+    x = WIDTH // 2
+    y = 32
+    alpha = round(255 * opacity)
+    white = (*TEXT[:3], alpha)
+    rectangle((x - 235, y - 14, x + 235, y + 28), (*BORDER[:3], round(233 * opacity)))
+    for i, key in enumerate('<^v>'):
+        keycap(key, x - 205 + 30 * i, y, white)
+    label('MOVE', x - 65, y + 1, white)
+    rectangle((x - 20, y - 3, x - 19, y + 18), (*PANEL_EDGE[:3], alpha))
+    label(f'DELIVER TO {total} STOPS', x + 105, y + 1, (*GOLD[2][:3], alpha))
 
-    centered_text(title, center_y + 19, 2, accent)
-    centered_text(f'{deliveries.completed}/{deliveries.total} DELIVERIES    $ {deliveries.earned:,}',
-                  center_y - 12, 2, TEXT)
-    centered_text('ESC TO EXIT', center_y - 43, 1, TEXT)
+
+def format_time(time_cs):
+    if time_cs is None:
+        return '--:--.--'
+    minutes, remainder = divmod(time_cs, 6000)
+    seconds, fraction = divmod(remainder, 100)
+    return f'{minutes:02d}:{seconds:02d}.{fraction:02d}'
+
+
+def draw_game_result(deliveries, completed, time_cs, crashes, best, new_best):
+    x, y = WIDTH // 2, HEIGHT // 2
+    left, right = x - 256, x + 256
+    bottom, top = y - 180, y + 180
+    title = 'ROUTE CLEAR' if completed else 'DELIVERY FAILED'
+    accent = MINT if completed else PINK
+
+    rectangle((0, 0, WIDTH, HEIGHT), (9, 15, 27, 167))
+    # 계단 모양 모서리와 체크무늬로 결승선을 표현한다.
+    for inset, color in ((0, BORDER), (4, PANEL_EDGE), (6, PANEL)):
+        rectangle((left + inset, bottom + 10, right - inset, top - 10), color)
+        rectangle((left + 10, bottom + inset, right - 10, top - inset), color)
+    rectangle((left + 10, top - 10, right - 10, top - 6), accent[1])
+    for side in (-1, 1):
+        for i in range(16):
+            px = x + side * (105 + i * 8)
+            py = top - 42 + i % 2 * 8
+            rectangle((px - 4, py, px + 3, py + 7), PANEL_EDGE)
+    label(TITLE, x, top - 41, GOLD[2])
+    for px, py, row in centered_letters(title, top - 98, 5):
+        rectangle((px + 2, py - 4, px + 6, py), BORDER)
+        rectangle((px, py, px + 4, py + 4), accent[2] if row < 4 else accent[1])
+
+    rectangle((left + 18, y - 21, right - 18, y + 63), BORDER)
+    rectangle((x, y - 8, x + 1, y + 50), PANEL_EDGE)
+    label('TIME', x - 119, y + 35, TEXT)
+    label(format_time(time_cs), x - 119, y - 7, TEXT, 4)
+    record_label = 'NEW BEST' if new_best else 'BEST'
+    if not best.saved:
+        record_label = 'BEST / NOT SAVED'
+    label(record_label, x + 119, y + 35, GOLD[2])
+    label(format_time(best.value), x + 119, y - 7, GOLD[2], 4)
+
+    stats = (('DELIVERIES', f'{deliveries.completed}/{deliveries.total}', GOLD[2]),
+             ('CASH', f'$ {deliveries.earned:,}', MINT[2]),
+             ('CRASHES', str(crashes), PINK[2]))
+    for i, (name, value, color) in enumerate(stats):
+        cx = x + (i - 1) * 158
+        label(name, cx, y - 58, color)
+        label(value, cx, y - 94, TEXT, 3)
+
+    rectangle((left + 18, y - 114, right - 18, y - 113), PANEL_EDGE)
+    keycap('R', x - 135, bottom + 24, MINT[2])
+    label('RESTART', x - 65, bottom + 25, TEXT)
+    keycap('ESC', x + 55, bottom + 24, TEXT)
+    label('EXIT', x + 123, bottom + 25, TEXT)

@@ -2,7 +2,7 @@ from functools import partial
 
 from pico2d import (open_canvas, close_canvas, clear_canvas, update_canvas,
                     get_events, get_time, delay)
-from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE,
+from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE, SDLK_r,
                   SDL_SetRenderDrawBlendMode, SDL_BLENDMODE_BLEND,
                   SDL_SetWindowFullscreen, SDL_SetWindowTitle, SDL_WINDOW_FULLSCREEN_DESKTOP,
                   SDL_RenderSetLogicalSize, SDL_GetError, SDL_CreateTexture,
@@ -13,7 +13,8 @@ import game_world
 from city import (City, Building, WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET,
                   BUILDING_FRONT_OFFSET, BLOCK_HEIGHT, BLOCK_STEP, LONG_BLOCK_SPANS)
 from player import Player
-from hud import draw_game_hud, draw_game_result, draw_damage_number, draw_delivery_rewards
+from hud import draw_game_hud, draw_game_result, draw_damage_number, draw_delivery_rewards, draw_controls
+from records import BestTime
 from road_rules import RoadRules
 from delivery import Deliveries
 from pedestrian import Pedestrian, build_sidewalks
@@ -111,6 +112,7 @@ def play_opening_ride(ride, pedestrians, deliveries, road_rules):
         draw_city_scene(pedestrians, player, deliveries, marker_opacity)
         if hud_opacity > 0:
             draw_game_hud(player, deliveries, road_rules, opacity=hud_opacity)
+            draw_controls(deliveries.total, hud_opacity)
         update_canvas()
         if arrived:
             city.resume_street_signals()
@@ -128,7 +130,25 @@ def main():
         print('화면 크기 설정 실패:', SDL_GetError().decode('utf-8', errors='replace'))
     # 도형의 알파값을 적용해 건물을 반투명하게 그린다.
     SDL_SetRenderDrawBlendMode(pico.renderer, SDL_BLENDMODE_BLEND)
-    city = City()
+    best = BestTime()
+    first_round = True
+    try:
+        while True:
+            city = City()
+            try:
+                restart = play_round(city, best, first_round)
+            finally:
+                game_world.clear()
+                city.cars.clear()
+            if not restart:
+                break
+            first_round = False
+    finally:
+        close_canvas()
+
+
+def play_round(city, best, first_round):
+    # 캔버스와 최고 기록을 유지하고, 판마다 새 월드와 캐릭터를 만든다.
     cars = city.cars
     pursuit_roads = PursuitRoads(city)
     avenue_lanes = (145, 185, 620, 660, 1095, 1135)
@@ -267,9 +287,8 @@ def main():
         for kind, box in placements:
             game_world.add_object(Building(box, player, block_area, kind), 2)
 
-    if not show_title_screen(city, pedestrians):
-        close_canvas()
-        return
+    if first_round and not show_title_screen(city, pedestrians):
+        return False
 
     buildings = game_world.world[2]
     departure_base = HEIGHT - 3 * BLOCK_STEP - BLOCK_HEIGHT + BUILDING_FRONT_OFFSET
@@ -280,21 +299,24 @@ def main():
     deliveries = Deliveries(city, buildings, player.size, start_bounds=player.bounds(*ride.departure))
     road_rules = RoadRules(city)
     if not play_opening_ride(ride, pedestrians, deliveries, road_rules):
-        close_canvas()
-        return
+        return False
 
     texture = SDL_CreateTexture(pico.renderer, SDL_PIXELFORMAT_RGBA8888,
                                 SDL_TEXTUREACCESS_TARGET, WIDTH, HEIGHT)
     shake_frame = pico.Image(texture) if texture else None
     result = None
-    running = True
+    show_result = False
+    new_best = False
+    time_cs = 0
     elapsed_time = 0.0
     started_at = previous_time = get_time()
-    while running:
+    while True:
         for event in get_events():
             if event.type == SDL_QUIT or (event.type == SDL_KEYDOWN and event.key == SDLK_ESCAPE):
-                running = False
-            elif result is None and event.type in (SDL_KEYDOWN, SDL_KEYUP):
+                return False
+            if show_result and event.type == SDL_KEYDOWN and event.key == SDLK_r:
+                return True
+            if result is None and event.type in (SDL_KEYDOWN, SDL_KEYUP):
                 player.handle_event(event)
         current_time = get_time()
         frame_time = min(current_time - previous_time, 0.05)
@@ -313,6 +335,10 @@ def main():
                 if not deliveries.remaining:
                     result = True
 
+            if result is not None:
+                time_cs = round(elapsed_time * 100)
+                if result:
+                    new_best = best.submit(time_cs)
         else:
             # 도착 기록과 게임을 멈춘 상태에서 마지막 연출만 끝까지 재생한다.
             deliveries.advance_rewards(frame_time)
@@ -323,10 +349,12 @@ def main():
         draw_play_scene(pedestrians, player, None if show_result else deliveries, shake_frame)
         draw_game_hud(player, deliveries, road_rules, elapsed_time=elapsed_time)
         if show_result:
-            draw_game_result(deliveries, result)
+            crashes = player.max_durability - player.durability
+            draw_game_result(deliveries, result, time_cs, crashes, best, new_best)
+        elif result is None and elapsed_time < 2.0:
+            draw_controls(deliveries.total, 1.0 - fade_in(elapsed_time, 1.5, 0.5))
         update_canvas()
         delay(0.001)
-    close_canvas()
 
 
 if __name__ == '__main__':
