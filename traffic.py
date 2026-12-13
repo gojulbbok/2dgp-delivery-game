@@ -31,11 +31,15 @@ class Car:
             Car.images[filename] = load_image(str(ASSETS / filename))
         self.image = Car.images[filename]
 
+    @staticmethod
+    def size_for(horizontal):
+        return (30, STREET_CAR_HEIGHT) if horizontal else (19, 25)
+
     def set_heading(self, horizontal, direction):
         self.horizontal = horizontal
         self.direction = direction
         self.lane = self.y if horizontal else self.x
-        self.width, self.height = (30, STREET_CAR_HEIGHT) if horizontal else (19, 25)
+        self.width, self.height = self.size_for(horizontal)
 
     def bounds(self):
         return (self.x - self.width / 2, self.y - self.height / 2,
@@ -49,20 +53,21 @@ class Car:
         length = self.width if self.horizontal else self.height
         limit = WIDTH if self.horizontal else HEIGHT
         distance = self.speed * frame_time
+        front = position + self.direction * length / 2
         if self.city and not ignore_signals:
-            stop_lines = self.city.stop_lines(self.horizontal, self.direction)
+            stop_lines = self.city.car_stop_lines(self.horizontal, self.direction)
             if self.city.signal_color(self.horizontal) == 'green':
                 stop_lines = [turn_line] if turn_line is not None else ()
             if (self.city.opening_stop_x is not None and self.horizontal and self.direction < 0
                     and self.lane == self.city.street_bottoms[0] + STREET_HEIGHT - STREET_LANE_OFFSET):
                 stop_lines = (*stop_lines, self.city.opening_stop_x)
-            front = position + self.direction * length / 2
             for stop_line in stop_lines:
                 gap = (stop_line - front) * self.direction
                 if 0 <= gap < distance:
                     distance = gap
         if self.city:
             # 회전 차량이 합류해도 같은 차선의 앞차를 추월하지 않는다.
+            room = float('inf')
             for other in self.city.cars:
                 if other is self or other.horizontal != self.horizontal or other.direction != self.direction:
                     continue
@@ -70,7 +75,15 @@ class Car:
                 gap = (other_position - position) * self.direction
                 if other.lane == self.lane and gap > 0:
                     other_length = other.width if self.horizontal else other.height
-                    distance = min(distance, max(0, gap - (length + other_length) / 2 - 4))
+                    room = min(room, max(0, gap - (length + other_length) / 2 - 4))
+            distance = min(distance, room)
+            # 인트로는 새 횡단을 막고 교차로 안의 차부터 내보낸다.
+            if self.city.opening_rider is None and room < float('inf'):
+                # 앞차 뒤에 차 한 대가 들어갈 자리가 없으면 횡단보도 앞에서 기다린다.
+                for low, high in self.city.crosswalk_spans[not self.horizontal].values():
+                    gap = low - front if self.direction > 0 else front - high
+                    if 0 <= gap < distance and room < gap + (high - low) + length:
+                        distance = gap
         if destination is not None:
             distance = min(distance, max(0, (destination - position) * self.direction))
         position += self.direction * distance
@@ -85,14 +98,19 @@ class Car:
         x, y = (position, self.y) if self.horizontal else (self.x, position)
         if self.city and self.horizontal:
             y = self.city.street_lane_y(x, self.lane, self.direction, length / 2)
-        if self.emergency_space_clear(x, y, self.width, self.height):
+        if self.space_clear(x, y, self.horizontal):
             self.x, self.y = x, y
         return False
 
-    def emergency_space_clear(self, x, y, width, height):
+    def space_clear(self, x, y, horizontal):
         if not self.city:
             return True
+        width, height = self.size_for(horizontal)
         candidate = (x - width / 2, y - height / 2, x + width / 2, y + height / 2)
+        # 신호를 무시하는 회전 차량과 추격 중인 경찰차도 횡단 중인 사람에게 양보한다.
+        for walking_horizontal, area in self.city.active_crossings.values():
+            if walking_horizontal != horizontal and overlaps(candidate, area):
+                return False
         current = self.bounds()
         if self.city.opening_rider is not None:
             rider_box = self.city.opening_rider.bounds()
@@ -157,7 +175,7 @@ class TurningCar(Car):
         self.entry_direction = direction
         self.entry_lane = y if horizontal else x
         self.turn = turn
-        self.turn_line = city.stop_lines(horizontal, direction)[junction]
+        self.turn_line = city.car_stop_lines(horizontal, direction)[junction]
         self.exit_lane = exit_lane
         # 좌표계에서 오른쪽과 위쪽이 각각 양수다.
         sign = 1 if turn == 'left' else -1
@@ -188,7 +206,7 @@ class TurningCar(Car):
         if self.crossing:
             self.advance(frame_time, ignore_signals=True, destination=self.exit_lane)
             position = self.x if self.horizontal else self.y
-            if position == self.exit_lane:
+            if position == self.exit_lane and self.space_clear(self.x, self.y, not self.horizontal):
                 self.set_heading(not self.horizontal, self.exit_direction)
                 self.crossing = False
                 self.turned = True

@@ -1,7 +1,7 @@
 from collections import deque
 from random import choice
 
-from city import AVENUE_LEFTS, AVENUE_WIDTH, STREET_HEIGHT, SIDEWALK_PATH_OFFSET
+from city import AVENUE_LEFTS, AVENUE_WIDTH, STREET_HEIGHT, SIDEWALK_PATH_OFFSET, WALK_INSET
 from pedestrian_art import FRAME_COUNT, TILE_HEIGHT, TILE_WIDTH, make_pedestrian_images
 
 
@@ -14,8 +14,8 @@ def build_sidewalks(city):
             paths.setdefault(b, {})[a] = crosswalk
 
     for left, bottom, right, top in city.blocks:
-        x1, x2 = left + 8, right - 8
-        y1, y2 = bottom + 8, top - 8
+        x1, x2 = left + WALK_INSET, right - WALK_INSET
+        y1, y2 = bottom + WALK_INSET, top - WALK_INSET
         walkway = bottom + SIDEWALK_PATH_OFFSET
         # 건물 앞에서는 가로수와 화단 안쪽 통로를 따라 걷는다.
         connect((x1, y1), (x1, walkway), (x2, walkway), (x2, y1))
@@ -25,10 +25,10 @@ def build_sidewalks(city):
         right = left + AVENUE_WIDTH
         for bottom in city.street_bottoms:
             top = bottom + STREET_HEIGHT
-            for y in (bottom - 8, top + 8):
-                connect((left - 8, y), (right + 8, y), crosswalk=True)
-            for x in (left - 8, right + 8):
-                connect((x, bottom - 8), (x, top + 8), crosswalk=True)
+            for y in (bottom - WALK_INSET, top + WALK_INSET):
+                connect((left - WALK_INSET, y), (right + WALK_INSET, y), crosswalk=True)
+            for x in (left - WALK_INSET, right + WALK_INSET):
+                connect((x, bottom - WALK_INSET), (x, top + WALK_INSET), crosswalk=True)
     return paths
 
 
@@ -101,7 +101,7 @@ class Pedestrian:
 
             if self.paths[self.node][target] and not self.crossing:
                 crossing_time = abs(end - start) / self.speed
-                if not self.city.pedestrian_can_enter(horizontal, crossing_time):
+                if not self.city.begin_crossing(self, target, crossing_time):
                     break
                 self.crossing = True
 
@@ -117,7 +117,9 @@ class Pedestrian:
 
             if position == end:
                 self.node = self.route.popleft()
-                self.crossing = False
+                if self.crossing:
+                    del self.city.active_crossings[self]
+                    self.crossing = False
         self.walk_time = self.walk_time + frame_time if moved else 0.0
 
     def bounds(self):

@@ -19,6 +19,10 @@ LONG_BLOCK_SPANS = ((210, 595), (685, 1070))
 SIDEWALK_PATH_OFFSET = 26
 BUILDING_FRONT_OFFSET = 32
 CROSSWALK_OFFSET = 14
+WALK_INSET = 8
+STOP_GAP = CROSSWALK_OFFSET + 3
+# 보행자는 발 좌표에서 위로 24픽셀 그려진다. 내려오는 차는 머리 위에 여백을 둔다.
+SOUTHBOUND_GAP = WALK_INSET + 24 + 3
 BLOCK_STEP = BLOCK_HEIGHT + STREET_HEIGHT
 ASSETS = Path(__file__).resolve().parent / 'assets'
 
@@ -52,6 +56,15 @@ class City:
                        for y in block_rows
                        for left, right in ((0, 120), *LONG_BLOCK_SPANS, (1160, WIDTH))]
         self.cars = []
+        # 보행 방향과 횡단보도 중심 좌표로 차량이 비워 둘 구간을 찾는다.
+        half = STOP_GAP - WALK_INSET
+        self.crosswalk_spans = {
+            True: {y: (y - half, y + SOUTHBOUND_GAP - WALK_INSET)
+                   for b in self.street_bottoms for y in (b - WALK_INSET, b + STREET_HEIGHT + WALK_INSET)},
+            False: {x: (x - half, x + half)
+                    for a in AVENUE_LEFTS for x in (a - WALK_INSET, a + AVENUE_WIDTH + WALK_INSET)},
+        }
+        self.active_crossings = {}
         self.signal_phase = 0
         self.signal_elapsed = 0.0
         self.opening_signal = None
@@ -151,6 +164,25 @@ class City:
         return (self.opening_signal is None and self.signal_color(horizontal) == 'green'
                 and remaining >= crossing_time)
 
+    def begin_crossing(self, person, target, crossing_time):
+        horizontal = person.horizontal
+        if not self.pedestrian_can_enter(horizontal, crossing_time):
+            return False
+
+        # 이미 차가 지나가는 중이면 보도에서 기다린다. 진입 후에는 횡단보도 전체를 확보한다.
+        x, y = person.node
+        low, high = self.crosswalk_spans[horizontal][y if horizontal else x]
+        if horizontal:
+            left, right = sorted((x, target[0]))
+            area = (left + WALK_INSET, low, right - WALK_INSET, high)
+        else:
+            bottom, top = sorted((y, target[1]))
+            area = (low, bottom + WALK_INSET, high, top - WALK_INSET)
+        if any(car.horizontal != horizontal and overlaps(car.bounds(), area) for car in self.cars):
+            return False
+        self.active_crossings[person] = (horizontal, area)
+        return True
+
     def turn_allowed(self, horizontal, turn):
         phase = self.opening_signal or self.signal_phases[self.signal_phase]
         return phase[2] == (horizontal, turn)
@@ -167,8 +199,14 @@ class City:
         starts = AVENUE_LEFTS if horizontal else self.street_bottoms
         road_width = AVENUE_WIDTH if horizontal else STREET_HEIGHT
         # 횡단보도 바깥쪽에서 차의 앞부분이 멈춘다.
-        offset = -CROSSWALK_OFFSET - 3 if direction > 0 else road_width + CROSSWALK_OFFSET + 3
+        offset = -STOP_GAP if direction > 0 else road_width + STOP_GAP
         return [start + offset for start in starts]
+
+    def car_stop_lines(self, horizontal, direction):
+        lines = self.stop_lines(horizontal, direction)
+        if not horizontal and direction < 0:
+            return [line + SOUTHBOUND_GAP - STOP_GAP for line in lines]
+        return lines
 
     def street_lane_y(self, x, lane, direction, half_length):
         # 장애물과 나란해지기 전에 조금씩 중앙선 쪽으로 비킨다.

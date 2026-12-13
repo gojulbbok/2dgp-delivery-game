@@ -2,7 +2,7 @@ from heapq import heappop, heappush
 from math import hypot
 
 from pico2d import draw_rectangle
-from city import AVENUE_LEFTS, AVENUE_WIDTH, HEIGHT, STREET_CAR_HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET, WIDTH
+from city import AVENUE_LEFTS, AVENUE_WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET, WIDTH
 from traffic import Car, POLICE
 
 
@@ -126,8 +126,7 @@ class PoliceCar(Car):
             return
         direction = 1 if destination > current else -1
         if self.horizontal != horizontal or self.direction != direction:
-            width, height = (30, STREET_CAR_HEIGHT) if horizontal else (19, 25)
-            if not self.emergency_space_clear(nominal_x, nominal_y, width, height):
+            if not self.space_clear(nominal_x, nominal_y, horizontal):
                 return
             self.x, self.y = nominal_x, nominal_y
             self.set_heading(horizontal, direction)

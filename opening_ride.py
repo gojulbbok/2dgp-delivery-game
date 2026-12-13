@@ -1,6 +1,7 @@
 from math import hypot
 
-from city import AVENUE_LEFTS, AVENUE_WIDTH, BUILDING_FRONT_OFFSET, STREET_HEIGHT, overlaps
+from city import (AVENUE_LEFTS, AVENUE_WIDTH, BUILDING_FRONT_OFFSET, STREET_HEIGHT,
+                  STREET_CAR_HEIGHT, STREET_LANE_OFFSET, overlaps)
 
 
 class OpeningRide:
@@ -18,9 +19,11 @@ class OpeningRide:
         self.departure = (diner_x, curb_y - rider.size / 2 - 1)
         entry_x = AVENUE_LEFTS[-1] + AVENUE_WIDTH - 25
         westbound_y = street + STREET_HEIGHT - 20
+        # 먼저 들어온 오른쪽 진행 차량을 완전히 지난 뒤 좌회전한다.
+        turn_y = street + STREET_LANE_OFFSET + (STREET_CAR_HEIGHT + rider.size) / 2 + 1
         # 우측 대로에서 좌회전한 뒤 식당 입구 앞 도로변으로 붙는다.
         self.route = (
-            (entry_x, street + 20, self.avenue_green),
+            (entry_x, turn_y, self.avenue_green),
             (entry_x - 27, westbound_y - 3, self.left_green),
             (entry_x - 53, westbound_y, self.left_green),
             (*self.departure, self.street_green),
