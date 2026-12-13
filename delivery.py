@@ -8,6 +8,9 @@ from city import ASSETS, BUILDING_FRONT_OFFSET, STREET_HEIGHT, WIDTH, overlaps
 from markers import YELLOW_ARROW, draw_arrow
 
 
+DELIVERY_COUNT = 8
+
+
 @dataclass
 class Reward:
     x: int
@@ -29,7 +32,7 @@ class Deliveries:
     reward_duration = 1.0
     cash_duration = 0.45
 
-    def __init__(self, city, buildings, rider_size, count=5, *, start_bounds=None):
+    def __init__(self, city, buildings, rider_size, count=DELIVERY_COUNT, *, start_bounds=None):
         self.total = count
         self.marker_time = 0.0
         self.rewards = []

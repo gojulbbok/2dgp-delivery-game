@@ -2,7 +2,7 @@ from functools import partial
 
 from pico2d import (open_canvas, close_canvas, clear_canvas, update_canvas,
                     get_events, get_time, delay)
-from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE, SDLK_r,
+from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE, SDLK_r, SDLK_SPACE,
                   SDL_SetRenderDrawBlendMode, SDL_BLENDMODE_BLEND,
                   SDL_SetWindowFullscreen, SDL_SetWindowTitle, SDL_WINDOW_FULLSCREEN_DESKTOP,
                   SDL_RenderSetLogicalSize, SDL_GetError, SDL_CreateTexture,
@@ -18,7 +18,8 @@ from hud import (CrimeFeedback, draw_game_hud, draw_game_result, draw_damage_num
                  draw_delivery_rewards, draw_controls)
 from records import BestTime
 from road_rules import RoadRules
-from delivery import Deliveries
+from delivery import Deliveries, DELIVERY_COUNT
+from ride_guide import RideGuide
 from pedestrian import Pedestrian, build_sidewalks
 from pedestrian_art import OUTFITS
 from traffic import Car, TurningCar, POLICE
@@ -64,8 +65,9 @@ def draw_play_scene(pedestrians, player, deliveries, shake_frame):
     shake_frame.draw(WIDTH // 2 + dx, HEIGHT // 2 + dy, WIDTH + 8, HEIGHT + 4)
 
 
-def show_title_screen(city, pedestrians):
+def show_title_screen(city, pedestrians, player):
     preview_objects = (city, *city.cars, *pedestrians)
+    guide = None
     previous_time = get_time()
     while True:
         current_time = get_time()
@@ -75,14 +77,22 @@ def show_title_screen(city, pedestrians):
         for obj in preview_objects:
             obj.update(frame_time)
         draw_city_scene(pedestrians)
-        draw_title_screen()
+        if guide is None:
+            draw_title_screen()
+        else:
+            guide.draw(player)
         update_canvas()
 
+        # 안내문이 화면에 한 번은 그려진 뒤에만 출발 입력을 받는다.
+        guide_shown = guide is not None
         for event in get_events():
-            if event.type == SDL_QUIT:
+            if event.type == SDL_QUIT or (event.type == SDL_KEYDOWN and event.key == SDLK_ESCAPE):
                 return False
             if event.type == SDL_KEYDOWN:
-                return True
+                if guide is None:
+                    guide = RideGuide(DELIVERY_COUNT)
+                elif guide_shown and event.key == SDLK_SPACE:
+                    return True
         delay(0.001)
 
 
@@ -292,7 +302,7 @@ def play_round(city, best, first_round, audio):
         for kind, box in placements:
             game_world.add_object(Building(box, player, block_area, kind), 2)
 
-    if first_round and not show_title_screen(city, pedestrians):
+    if first_round and not show_title_screen(city, pedestrians, player):
         return False
 
     buildings = game_world.world[2]

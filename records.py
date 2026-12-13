@@ -1,8 +1,11 @@
 import os
 from pathlib import Path
 
+from delivery import DELIVERY_COUNT
 
-RECORD_PATH = Path(os.getenv('LOCALAPPDATA') or Path.home()) / 'CurbsideRush' / 'best_time.txt'
+
+# 기존 5곳 완주 기록은 보존하고 배달지 수가 같은 기록끼리 비교한다.
+RECORD_PATH = Path(os.getenv('LOCALAPPDATA') or Path.home()) / 'CurbsideRush' / f'best_time_{DELIVERY_COUNT}.txt'
 
 
 class BestTime:
