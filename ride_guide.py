@@ -6,7 +6,8 @@ from sdl2 import SDL_Color, SDL_CreateTextureFromSurface, SDL_FreeSurface
 from sdl2.sdlttf import TTF_CloseFont, TTF_RenderUTF8_Blended
 
 from city import WIDTH, HEIGHT, rectangle
-from hud import BORDER, PANEL, PANEL_EDGE, TEXT, GOLD, keycap
+from delivery import Deliveries
+from hud import BORDER, PANEL, PANEL_EDGE, TEXT, GOLD, MINT, RED, format_cash, keycap, label
 from markers import BLUE_ARROW, YELLOW_ARROW, draw_arrow
 
 
@@ -34,12 +35,36 @@ class RideGuide:
         self.steer = guide_text('방향키로 오토바이를 운전하세요.', 20, TEXT)
         self.stops = guide_text(f'노란 화살표  ·  배달지 {total}곳', 23, GOLD[2])
         self.deliver = guide_text('노란 칸을 지나면 배달 완료! 순서는 자유예요.', 20, TEXT)
+        self.pay = guide_text('배달료와 보너스', 20, MINT[2])
+        self.fines = guide_text('페널티', 20, RED[2])
+        self.pay_rows = (
+            (guide_text('기본 배달료', 18, TEXT), Deliveries.payout),
+            (guide_text(f'구간별 {Deliveries.fast_limit}초 이내', 18, TEXT), Deliveries.fast_bonus),
+            (guide_text('구간별 무사고', 18, TEXT), Deliveries.safe_bonus),
+        )
+        self.fine_rows = (
+            (guide_text('신호 위반', 18, TEXT), -Deliveries.signal_fine),
+            (guide_text('차량·장애물 충돌', 18, TEXT), -Deliveries.crash_fine),
+            (guide_text('보행자 충돌', 18, TEXT), -Deliveries.pedestrian_fine),
+        )
         self.start = guide_text('출발', 21, TEXT)
 
+    @staticmethod
+    def draw_rates(left, top, heading, rows, color):
+        right = left + 304
+        rectangle((left, top - 152, right, top), BORDER)
+        heading.draw(left + 18 + heading.w // 2, top - 23)
+        rectangle((left + 18, top - 45, right - 18, top - 44), PANEL_EDGE)
+        for i, (name, amount) in enumerate(rows):
+            row_y = top - 66 - 32 * i
+            name.draw(left + 18 + name.w // 2, row_y)
+            cash = format_cash(amount, show_plus=True)
+            label(cash, right - 18 - len(cash) * 6, row_y - 7, color)
+
     def draw(self, player):
-        x, y = WIDTH // 2, HEIGHT // 2
+        x, y = WIDTH // 2, HEIGHT // 2 + 80
         left, right = x - 330, x + 330
-        bottom, top = y - 194, y + 194
+        bottom, top = y - 354, y + 194
         rectangle((0, 0, WIDTH, HEIGHT), (9, 15, 27, 150))
         for inset, color in ((0, BORDER), (4, PANEL_EDGE), (6, PANEL)):
             rectangle((left + inset, bottom + 10, right - inset, top - 10), color)
@@ -68,5 +93,7 @@ class RideGuide:
         rectangle((icon_x - 24, y - 84, icon_x + 24, y - 64), GOLD[2])
         rectangle((icon_x - 22, y - 82, icon_x + 22, y - 66), (122, 97, 43, 255))
 
-        keycap('SPACE', x - 27, y - 153, GOLD[2])
-        self.start.draw(x + 43, y - 145)
+        self.draw_rates(left + 22, y - 112, self.pay, self.pay_rows, MINT[2])
+        self.draw_rates(x + 4, y - 112, self.fines, self.fine_rows, RED[2])
+        keycap('SPACE', x - 27, bottom + 41, GOLD[2])
+        self.start.draw(x + 43, bottom + 49)
