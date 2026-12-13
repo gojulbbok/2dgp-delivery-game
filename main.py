@@ -2,7 +2,7 @@ from functools import partial
 
 from pico2d import (open_canvas, close_canvas, clear_canvas, update_canvas,
                     get_events, get_time, delay)
-from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE, SDLK_r,
+from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE, SDLK_r, SDLK_m,
                   SDL_SetRenderDrawBlendMode, SDL_BLENDMODE_BLEND,
                   SDL_SetWindowFullscreen, SDL_SetWindowTitle, SDL_WINDOW_FULLSCREEN_DESKTOP,
                   SDL_RenderSetLogicalSize, SDL_GetError, SDL_CreateTexture,
@@ -10,6 +10,7 @@ from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE, SDLK_r,
                   SDL_GetRenderTarget, SDL_SetRenderTarget)
 import pico2d.pico2d as pico
 import game_world
+from game_audio import GameAudio
 from city import (City, Building, WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET,
                   BUILDING_FRONT_OFFSET, BLOCK_HEIGHT, BLOCK_STEP, LONG_BLOCK_SPANS)
 from player import Player
@@ -63,7 +64,7 @@ def draw_play_scene(pedestrians, player, deliveries, shake_frame):
     shake_frame.draw(WIDTH // 2 + dx, HEIGHT // 2 + dy, WIDTH + 8, HEIGHT + 4)
 
 
-def show_title_screen(city, pedestrians):
+def show_title_screen(city, pedestrians, audio):
     preview_objects = (city, *city.cars, *pedestrians)
     previous_time = get_time()
     while True:
@@ -81,6 +82,8 @@ def show_title_screen(city, pedestrians):
             if event.type == SDL_QUIT:
                 return False
             if event.type == SDL_KEYDOWN:
+                if event.key == SDLK_m:
+                    audio.toggle_music()
                 return True
         delay(0.001)
 
@@ -90,15 +93,18 @@ def fade_in(elapsed, start, duration):
     return progress * progress * (3.0 - 2.0 * progress)
 
 
-def play_opening_ride(ride, pedestrians, deliveries, road_rules):
+def play_opening_ride(ride, pedestrians, deliveries, road_rules, audio):
     city, player = ride.city, ride.rider
     background_objects = (*city.cars, *pedestrians)
+    audio.start_ride()
     previous_time = get_time()
     elapsed = 0.0
     while True:
         for event in get_events():
             if event.type == SDL_QUIT or (event.type == SDL_KEYDOWN and event.key == SDLK_ESCAPE):
                 return False
+            if event.type == SDL_KEYDOWN and event.key == SDLK_m:
+                audio.toggle_music()
 
         current_time = get_time()
         frame_time = min(current_time - previous_time, 0.05)
@@ -132,12 +138,13 @@ def main():
     # 도형의 알파값을 적용해 건물을 반투명하게 그린다.
     SDL_SetRenderDrawBlendMode(pico.renderer, SDL_BLENDMODE_BLEND)
     best = BestTime()
+    audio = GameAudio()
     first_round = True
     try:
         while True:
             city = City()
             try:
-                restart = play_round(city, best, first_round)
+                restart = play_round(city, best, first_round, audio)
             finally:
                 game_world.clear()
                 city.cars.clear()
@@ -145,10 +152,11 @@ def main():
                 break
             first_round = False
     finally:
+        audio.close()
         close_canvas()
 
 
-def play_round(city, best, first_round):
+def play_round(city, best, first_round, audio):
     # 캔버스와 최고 기록을 유지하고, 판마다 새 월드와 캐릭터를 만든다.
     cars = city.cars
     pursuit_roads = PursuitRoads(city)
@@ -288,7 +296,7 @@ def play_round(city, best, first_round):
         for kind, box in placements:
             game_world.add_object(Building(box, player, block_area, kind), 2)
 
-    if first_round and not show_title_screen(city, pedestrians):
+    if first_round and not show_title_screen(city, pedestrians, audio):
         return False
 
     buildings = game_world.world[2]
@@ -300,7 +308,7 @@ def play_round(city, best, first_round):
     deliveries = Deliveries(city, buildings, player.size, start_bounds=player.bounds(*ride.departure))
     road_rules = RoadRules(city)
     crime_feedback = CrimeFeedback(deliveries)
-    if not play_opening_ride(ride, pedestrians, deliveries, road_rules):
+    if not play_opening_ride(ride, pedestrians, deliveries, road_rules, audio):
         return False
 
     texture = SDL_CreateTexture(pico.renderer, SDL_PIXELFORMAT_RGBA8888,
@@ -318,6 +326,9 @@ def play_round(city, best, first_round):
                 return False
             if show_result and event.type == SDL_KEYDOWN and event.key == SDLK_r:
                 return True
+            if event.type == SDL_KEYDOWN and event.key == SDLK_m:
+                audio.toggle_music()
+                continue
             if result is None and event.type in (SDL_KEYDOWN, SDL_KEYUP):
                 player.handle_event(event)
         current_time = get_time()
@@ -333,7 +344,13 @@ def play_round(city, best, first_round):
             else:
                 for car in police:
                     car.respond(player, road_rules.crime)
-                crime_feedback.update(road_rules, any(car.pursuing for car in police), frame_time)
+                pursued = any(car.pursuing for car in police)
+                # 같은 순간에 위반과 추격이 발생하면 사이렌만 한 번 울린다.
+                if pursued and not crime_feedback.pursued:
+                    audio.play('police_alert')
+                elif road_rules.violation in ('red_light', 'yellow_light', 'wrong_turn'):
+                    audio.play('traffic_alert')
+                crime_feedback.update(road_rules, pursued, frame_time)
                 deliveries.update(player.bounds(), frame_time)
                 if not deliveries.remaining:
                     result = True
@@ -348,7 +365,9 @@ def play_round(city, best, first_round):
             if player.collision_time > 0:
                 player.advance_impact(frame_time)
 
-        show_result = result is False or (result is True and not deliveries.rewards)
+        if not show_result and (result is False or (result is True and not deliveries.rewards)):
+            show_result = True
+            audio.show_result(result)
         draw_play_scene(pedestrians, player, None if show_result else deliveries, shake_frame)
         draw_game_hud(player, deliveries, road_rules, elapsed_time=elapsed_time)
         if result is None:
