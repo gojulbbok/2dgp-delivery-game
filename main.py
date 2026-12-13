@@ -2,7 +2,7 @@ from functools import partial
 
 from pico2d import (open_canvas, close_canvas, clear_canvas, update_canvas,
                     get_events, get_time, delay)
-from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE, SDLK_r, SDLK_m,
+from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE, SDLK_r,
                   SDL_SetRenderDrawBlendMode, SDL_BLENDMODE_BLEND,
                   SDL_SetWindowFullscreen, SDL_SetWindowTitle, SDL_WINDOW_FULLSCREEN_DESKTOP,
                   SDL_RenderSetLogicalSize, SDL_GetError, SDL_CreateTexture,
@@ -64,7 +64,7 @@ def draw_play_scene(pedestrians, player, deliveries, shake_frame):
     shake_frame.draw(WIDTH // 2 + dx, HEIGHT // 2 + dy, WIDTH + 8, HEIGHT + 4)
 
 
-def show_title_screen(city, pedestrians, audio):
+def show_title_screen(city, pedestrians):
     preview_objects = (city, *city.cars, *pedestrians)
     previous_time = get_time()
     while True:
@@ -82,8 +82,6 @@ def show_title_screen(city, pedestrians, audio):
             if event.type == SDL_QUIT:
                 return False
             if event.type == SDL_KEYDOWN:
-                if event.key == SDLK_m:
-                    audio.toggle_music()
                 return True
         delay(0.001)
 
@@ -103,8 +101,6 @@ def play_opening_ride(ride, pedestrians, deliveries, road_rules, audio):
         for event in get_events():
             if event.type == SDL_QUIT or (event.type == SDL_KEYDOWN and event.key == SDLK_ESCAPE):
                 return False
-            if event.type == SDL_KEYDOWN and event.key == SDLK_m:
-                audio.toggle_music()
 
         current_time = get_time()
         frame_time = min(current_time - previous_time, 0.05)
@@ -296,7 +292,7 @@ def play_round(city, best, first_round, audio):
         for kind, box in placements:
             game_world.add_object(Building(box, player, block_area, kind), 2)
 
-    if first_round and not show_title_screen(city, pedestrians, audio):
+    if first_round and not show_title_screen(city, pedestrians):
         return False
 
     buildings = game_world.world[2]
@@ -326,9 +322,6 @@ def play_round(city, best, first_round, audio):
                 return False
             if show_result and event.type == SDL_KEYDOWN and event.key == SDLK_r:
                 return True
-            if event.type == SDL_KEYDOWN and event.key == SDLK_m:
-                audio.toggle_music()
-                continue
             if result is None and event.type in (SDL_KEYDOWN, SDL_KEYUP):
                 player.handle_event(event)
         current_time = get_time()

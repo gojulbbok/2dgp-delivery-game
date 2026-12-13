@@ -325,15 +325,12 @@ def draw_controls(total, opacity):
     y = 32
     alpha = round(255 * opacity)
     white = (*TEXT[:3], alpha)
-    rectangle((x - 295, y - 14, x + 295, y + 28), (*BORDER[:3], round(233 * opacity)))
+    rectangle((x - 235, y - 14, x + 235, y + 28), (*BORDER[:3], round(233 * opacity)))
     for i, key in enumerate('<^v>'):
-        keycap(key, x - 265 + 30 * i, y, white)
-    label('MOVE', x - 125, y + 1, white)
-    for divider in (-80, 166):
-        rectangle((x + divider, y - 3, x + divider + 1, y + 18), (*PANEL_EDGE[:3], alpha))
-    label(f'DELIVER TO {total} STOPS', x + 43, y + 1, (*GOLD[2][:3], alpha))
-    keycap('M', x + 197, y, white)
-    label('MUSIC', x + 251, y + 1, white)
+        keycap(key, x - 205 + 30 * i, y, white)
+    label('MOVE', x - 65, y + 1, white)
+    rectangle((x - 20, y - 3, x - 19, y + 18), (*PANEL_EDGE[:3], alpha))
+    label(f'DELIVER TO {total} STOPS', x + 105, y + 1, (*GOLD[2][:3], alpha))
 
 
 def format_time(time_cs):
