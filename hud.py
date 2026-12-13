@@ -1,4 +1,5 @@
 from city import HEIGHT, WIDTH, rectangle
+from police import PoliceCar
 from title_screen import TITLE, centered_letters
 
 
@@ -32,8 +33,33 @@ PINK = ((144, 49, 78, 255), (227, 78, 111, 255), (255, 153, 165, 255))
 HIT_RED = ((172, 17, 40, 255), (255, 38, 45, 255), (255, 230, 200, 255))
 MINT = ((33, 112, 78, 255), (72, 195, 134, 255), (171, 249, 195, 255))
 ALERT = ((133, 52, 39, 255), (239, 103, 54, 255), (255, 190, 108, 255))
-PANEL_WIDTH = 194
-HUD_SCALE = 1.15
+RED = ((131, 21, 45, 255), (211, 31, 57, 255), (255, 116, 119, 255))
+EMPTY = ((43, 52, 68, 255), (57, 66, 82, 255), (78, 91, 107, 255))
+PANEL_WIDTH = 224
+PANEL_Y = HEIGHT - 56
+
+
+# 아이콘의 1, 2, 3은 각 팔레트의 그림자, 기본색, 밝은색이다.
+PACKAGE = (
+    '..33311333..', '.3333113333.', '333331133333', '111113311111',
+    '222223322221', '222223322221', '222222222221', '223332222221',
+    '223332222221', '222222222221', '111111111111',
+)
+BANKNOTE = (
+    '333333333333', '322222222223', '321233332123', '322332233223',
+    '322332233223', '321233332123', '322222222223', '333333333333',
+    '............', '.2222222222.', '..11111111..',
+)
+WARNING = (
+    '.....33.....', '....3333....', '....3223....', '...32..23...',
+    '...32..23...', '..322..223..', '..322..223..', '.3222222223.',
+    '.3222..2223.', '322222222223', '111111111111',
+)
+HEART = (
+    '.3333..3333.', '332223322223', '233222222222', '232222222221',
+    '222222222221', '.2222222221.', '..22222221..', '...222221...',
+    '....2221....', '.....11.....',
+)
 
 
 def draw_pixel_text(text, x, y, color, paint):
@@ -46,78 +72,83 @@ def draw_pixel_text(text, x, y, color, paint):
                     paint((left + col * 2, bottom, left + col * 2 + 2, bottom + 2), color)
 
 
-def draw_icon(x, y, rows, color, highlight, paint):
-    for row, cells in enumerate(rows):
-        bottom = y + (len(rows) - 1 - row) * 2
+def draw_panel(x, icon, palette, opacity):
+    y = PANEL_Y
+    right = x + PANEL_WIDTH - 1
+
+    def paint(left, bottom, end, top, color):
+        rectangle((left, bottom, end, top), faded(color, opacity))
+
+    paint(x + 5, y - 3, right, y - 1, (12, 16, 23, 170))
+    paint(x, y + 4, right, y + 43, BORDER)
+    paint(x + 4, y, right - 4, y + 47, BORDER)
+    paint(x + 3, y + 3, right - 3, y + 44, PANEL)
+    paint(x + 4, y + 43, right - 4, y + 44, PANEL_EDGE)
+    paint(x + 4, y + 43, x + 38, y + 44, palette[1])
+    paint(x + 7, y + 7, x + 38, y + 38, BORDER)
+    for row, cells in enumerate(icon):
+        bottom = y + 23 + len(icon) - 2 * (row + 1)
         for col, cell in enumerate(cells):
             if cell != '.':
-                left = x + col * 2
-                paint((left, bottom, left + 2, bottom + 2), highlight if cell == '+' else color)
+                left = x + 11 + col * 2
+                paint(left, bottom, left + 1, bottom + 1, palette[int(cell) - 1])
 
 
-def draw_panel(x, label, value, current, total, palette, icon, continuous=False, *, opacity=1.0):
-    top = HEIGHT - 9
-    y = top - 41
+def faded(color, opacity):
+    return (*color[:3], round(color[3] * opacity))
 
-    def paint(box, color):
-        left, bottom, right, box_top = box
-        rectangle((x + round((left - x) * HUD_SCALE), top + round((bottom - top) * HUD_SCALE),
-                   x + round((right - x) * HUD_SCALE), top + round((box_top - top) * HUD_SCALE)),
-                  (*color[:3], round(color[3] * opacity)))
-    shadow, color, highlight = palette
-    paint((x + 3, y - 3, x + PANEL_WIDTH + 3, y + 38), (12, 16, 23, 170))
-    paint((x, y, x + PANEL_WIDTH, y + 41), BORDER)
-    paint((x + 2, y + 2, x + PANEL_WIDTH - 2, y + 39), PANEL)
-    paint((x + 3, y + 37, x + PANEL_WIDTH - 3, y + 39), PANEL_EDGE)
-    paint((x + 6, y + 7, x + 31, y + 34), BORDER)
-    draw_icon(x + 10, y + 12, icon, color, highlight, paint)
-    draw_pixel_text(label, x + 38, y + 24, highlight, paint)
-    if total:
-        draw_pixel_text(value, x + PANEL_WIDTH - 9 - len(value) * 8, y + 24, TEXT, paint)
 
-    if total == 0:
-        draw_pixel_text(value, x + 38, y + 7, TEXT, paint)
-        return
+def panel_header(x, name, value, palette, opacity):
+    # 5×7 폰트에서 글자 한 칸은 여백 포함 12픽셀이다.
+    label(name, x + 45 + len(name) * 6, PANEL_Y + 25, faded(palette[2], opacity))
+    label(value, x + PANEL_WIDTH - 8 - len(value) * 6, PANEL_Y + 25, faded(TEXT, opacity))
 
-    left, right = x + 38, x + PANEL_WIDTH - 8
-    paint((left, y + 6, right, y + 19), BORDER)
-    if continuous:
-        paint((left + 2, y + 8, right - 2, y + 17), (57, 66, 79, 255))
-        end = left + 2 + round((right - left - 4) * current / total)
-        if end > left + 2:
-            paint((left + 2, y + 8, end, y + 17), shadow)
-            paint((left + 2, y + 10, end, y + 16), color)
-            paint((left + 2, y + 15, end, y + 17), highlight)
-        return
 
-    width = (right - left - 4) // total
-    for index in range(total):
-        start = left + 2 + width * index
-        end = start + width - 2
-        if index < current:
-            paint((start, y + 8, end, y + 17), shadow)
-            paint((start, y + 10, end, y + 16), color)
-            paint((start, y + 15, end, y + 17), highlight)
-        else:
-            paint((start, y + 8, end, y + 17), (57, 66, 79, 255))
-            paint((start, y + 15, end, y + 17), (73, 83, 96, 255))
+def draw_meter(x, current, total, palette, opacity, *, percent=False, threshold=None):
+    left, right = x + 46, x + PANEL_WIDTH - 10
+    y = PANEL_Y + 9
+    if percent:
+        value = f'{current * 100 // total}%'
+        label(value, right + 2 - len(value) * 6, y - 2, faded(TEXT, opacity))
+        right -= 54
+
+    rectangle((left - 2, y - 2, right + 2, y + 11), faded(BORDER, opacity))
+
+    def fill(start, end, colors):
+        if end < start:
+            return
+        shadow, color, shine = colors
+        rectangle((start, y, end, y + 1), faded(shadow, opacity))
+        rectangle((start, y + 2, end, y + 7), faded(color, opacity))
+        rectangle((start, y + 8, end, y + 9), faded(shine, opacity))
+
+    width = right - left + 1
+    if threshold is not None:
+        # 경찰 추격 기준점을 실제 게이지와 같은 비율로 표시한다.
+        end = left + int(width * current / total)
+        fill(left, end - 1, palette)
+        fill(end, right, EMPTY)
+        mark = left + int(width * threshold / total)
+        rectangle((mark - 1, y - 2, mark, y + 11), faded(BORDER, opacity))
+        rectangle((mark - 1, y + 8, mark, y + 11), faded(TEXT, opacity))
+        rectangle((mark - 1, y - 2, mark, y + 1), faded(TEXT, opacity))
+    else:
+        for index in range(total):
+            start = left + index * (width + 2) // total
+            end = left + (index + 1) * (width + 2) // total - 3
+            fill(start, end, palette if index < current else EMPTY)
 
 
 def draw_stopwatch(elapsed_time, opacity):
     minutes, seconds = divmod(int(elapsed_time), 60)
     text = f'{minutes:02d}:{seconds:02d}'
-    scale = 2
-    left = (WIDTH - (8 * len(text) - 2) * scale) // 2
-    bottom = HEIGHT - 41
-    alpha = round(255 * opacity)
-
-    def paint(box, color):
-        x1, y1, x2, y2 = box
-        rectangle((left + x1 * scale, bottom + y1 * scale,
-                   left + x2 * scale, bottom + y2 * scale), color)
-
-    draw_pixel_text(text, 1, -1, (12, 16, 23, alpha), paint)
-    draw_pixel_text(text, 0, 0, (255, 255, 255, alpha), paint)
+    cells = list(centered_letters(text, PANEL_Y + 10, 4))
+    outline = faded(BORDER, opacity)
+    white = faded((255, 255, 255, 255), opacity)
+    for x, y, _ in cells:
+        rectangle((x - 2, y - 3, x + 6, y + 5), outline)
+    for x, y, _ in cells:
+        rectangle((x, y, x + 4, y + 3), white)
 
 
 def draw_outlined_text(text, x, y, fill, alpha, scale=1.5):
@@ -163,31 +194,38 @@ def draw_delivery_rewards(deliveries):
 
 
 def draw_game_hud(player, deliveries, road_rules, *, elapsed_time=0.0, opacity=1.0):
-    percent = deliveries.completed * 100 // deliveries.total
-    package = ('.+++++.', '+++++++', '##++###', '##++###',
-               '#######', '#######', '.#####.')
-    heart = ('.++..++.', '+##++##+', '########', '########',
-             '.######.', '..####..', '...##...')
-    draw_panel(10, 'DELIVERY', f'{percent}/100%', deliveries.completed, deliveries.total,
-               GOLD, package, opacity=opacity)
-    banknote = ('.......', '.+++++.', '++###++', '+#++##+', '++###++',
-                '.+++++.', '.......')
-    warning = ('...+...', '..+++..', '..+#+..', '.++#++.', '.+++++.',
-               '+++#+++', '+++++++')
-    panel_step = round(PANEL_WIDTH * HUD_SCALE) + 10
-    right = WIDTH - panel_step
-    draw_panel(10 + panel_step, 'CASH', f'$ {deliveries.displayed_cash:,}', 0, 0,
-               MINT, banknote, opacity=opacity)
+    step = PANEL_WIDTH + 10
+    delivery_x, cash_x = 10, 10 + step
+    crime_x, health_x = WIDTH - 2 * step, WIDTH - step
+
+    done, total = deliveries.completed, deliveries.total
+    draw_panel(delivery_x, PACKAGE, GOLD, opacity)
+    panel_header(delivery_x, 'DELIVERY', f'{done}/{total}', GOLD, opacity)
+    draw_meter(delivery_x, done, total, GOLD, opacity, percent=True)
+
+    draw_panel(cash_x, BANKNOTE, MINT, opacity)
+    label('CASH', cash_x + 69, PANEL_Y + 16, faded(MINT[2], opacity))
+    cash = f'$ {deliveries.displayed_cash:,}'
+    label(cash, cash_x + PANEL_WIDTH - 8 - len(cash) * 6, PANEL_Y + 16, faded(TEXT, opacity))
+
     draw_stopwatch(elapsed_time, opacity)
-    heat = round(road_rules.crime)
-    draw_panel(right - panel_step, 'CRIME', f'{heat}/{road_rules.max_crime}',
-               road_rules.crime, road_rules.max_crime, ALERT, warning, continuous=True, opacity=opacity)
+
+    # 79.9가 80으로 보이지 않도록 표시값과 실제 추격 조건을 일치시킨다.
+    crime, limit = road_rules.crime, road_rules.max_crime
+    warning = ALERT
+    if crime >= PoliceCar.trigger:
+        warning = HIT_RED if int(elapsed_time * 4) % 2 == 0 else RED
+    draw_panel(crime_x, WARNING, warning, opacity)
+    panel_header(crime_x, 'CRIME', f'{int(crime)}/{limit}', warning, opacity)
+    draw_meter(crime_x, crime, limit, warning, opacity, threshold=PoliceCar.trigger)
+
     hit_elapsed = player.collision_duration - player.collision_time
     hit_flash = player.collision_time > 0 and int(hit_elapsed * 8) % 2 == 0
-    durability_palette = HIT_RED if hit_flash else PINK
-    draw_panel(right, 'DURABILITY',
-               f'{player.durability}/{player.max_durability}',
-               player.durability, player.max_durability, durability_palette, heart, opacity=opacity)
+    health = HIT_RED if hit_flash else PINK
+    current, maximum = player.durability, player.max_durability
+    draw_panel(health_x, HEART, health, opacity)
+    panel_header(health_x, 'DURABILITY', f'{current}/{maximum}', health, opacity)
+    draw_meter(health_x, current, maximum, health, opacity)
 
 
 def label(text, x, y, color, pixel=2):
