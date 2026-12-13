@@ -13,7 +13,8 @@ import game_world
 from city import (City, Building, WIDTH, HEIGHT, STREET_HEIGHT, STREET_LANE_OFFSET,
                   BUILDING_FRONT_OFFSET, BLOCK_HEIGHT, BLOCK_STEP, LONG_BLOCK_SPANS)
 from player import Player
-from hud import draw_game_hud, draw_game_result, draw_damage_number, draw_delivery_rewards, draw_controls
+from hud import (CrimeFeedback, draw_game_hud, draw_game_result, draw_damage_number,
+                 draw_delivery_rewards, draw_controls)
 from records import BestTime
 from road_rules import RoadRules
 from delivery import Deliveries
@@ -298,6 +299,7 @@ def play_round(city, best, first_round):
     ride = OpeningRide(city, player, departure_diner)
     deliveries = Deliveries(city, buildings, player.size, start_bounds=player.bounds(*ride.departure))
     road_rules = RoadRules(city)
+    crime_feedback = CrimeFeedback(deliveries)
     if not play_opening_ride(ride, pedestrians, deliveries, road_rules):
         return False
 
@@ -331,6 +333,7 @@ def play_round(city, best, first_round):
             else:
                 for car in police:
                     car.respond(player, road_rules.crime)
+                crime_feedback.update(road_rules, any(car.pursuing for car in police), frame_time)
                 deliveries.update(player.bounds(), frame_time)
                 if not deliveries.remaining:
                     result = True
@@ -348,6 +351,8 @@ def play_round(city, best, first_round):
         show_result = result is False or (result is True and not deliveries.rewards)
         draw_play_scene(pedestrians, player, None if show_result else deliveries, shake_frame)
         draw_game_hud(player, deliveries, road_rules, elapsed_time=elapsed_time)
+        if result is None:
+            crime_feedback.draw()
         if show_result:
             crashes = player.max_durability - player.durability
             draw_game_result(deliveries, result, time_cs, crashes, best, new_best)

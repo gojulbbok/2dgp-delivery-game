@@ -16,6 +16,8 @@ class RoadRules:
         self.wrong_way_time = 0.0
         self.pedestrian_contacts = set()
         self.pending_turn = None
+        self.violation = None
+        self.signal_points = 0
 
     def is_wrong_way(self, x, y, dx, dy):
         street = next((b for b in self.city.street_bottoms if b <= y <= b + STREET_HEIGHT), None)
@@ -33,7 +35,8 @@ class RoadRules:
         old_x, old_y = previous
         x, y = current
         for horizontal, start, end in ((True, old_x, x), (False, old_y, y)):
-            if start == end or self.city.signal_color(horizontal) == 'green':
+            light = self.city.signal_color(horizontal)
+            if start == end or light == 'green':
                 continue
             direction = 1 if end > start else -1
             for index, line in enumerate(self.city.stop_lines(horizontal, direction)):
@@ -64,6 +67,7 @@ class RoadRules:
                                   bottom + STREET_HEIGHT + pad)
                         self.pending_turn = region, horizontal, exit_direction
                         return False
+                self.violation = 'red_light' if light == 'red' else 'yellow_light'
                 return True
         return False
 
@@ -83,6 +87,9 @@ class RoadRules:
         dx, dy = x - previous[0], y - previous[1]
         moved = dx != 0 or dy != 0
         added = 0.0
+        # 이번 프레임의 판정만 전달한다. 동시에 일어나면 보행자, 신호, 역주행 순이다.
+        self.violation = None
+        self.signal_points = 0
 
         wrong_way = self.is_wrong_way(x, y, dx, dy)
         if wrong_way:
@@ -91,17 +98,28 @@ class RoadRules:
             counted = (max(0, self.wrong_way_time - self.wrong_way_grace)
                        - max(0, before - self.wrong_way_grace))
             added += counted * self.wrong_way_rate
+            if counted > 0:
+                self.violation = 'wrong_way'
         else:
             self.wrong_way_time = 0.0
 
-        if moved and (self.wrong_turn_exit(x, y) or self.crossed_signal(previous, (x, y))):
-            added += self.signal_penalty
+        if moved:
+            bad_turn = self.wrong_turn_exit(x, y)
+            if bad_turn or self.crossed_signal(previous, (x, y)):
+                if bad_turn:
+                    self.violation = 'wrong_turn'
+                # 상한 근처에서는 실제 표시 수치가 오른 만큼만 알린다.
+                room = max(0, self.max_crime - int(self.crime + added))
+                self.signal_points = min(self.signal_penalty, room)
+                added += self.signal_penalty
 
         bounds = rider.bounds()
         contacts = {person for person in pedestrians if overlaps(bounds, person.bounds())}
         struck = contacts - self.pedestrian_contacts
         self.pedestrian_contacts = contacts
         if moved and struck:
+            self.violation = 'pedestrian_hit'
+            self.signal_points = 0
             added = self.max_crime
             rider.take_hit()
 

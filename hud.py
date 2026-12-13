@@ -233,6 +233,86 @@ def label(text, x, y, color, pixel=2):
         rectangle((left, bottom, left + pixel - 1, bottom + pixel - 1), color)
 
 
+class CrimeFeedback:
+    messages = {
+        'wrong_way': 'WRONG WAY',
+        'red_light': 'RED LIGHT',
+        'yellow_light': 'YELLOW LIGHT',
+        'wrong_turn': 'WRONG TURN',
+        'pedestrian_hit': 'PEDESTRIAN HIT',
+    }
+
+    def __init__(self, deliveries):
+        self.message = ''
+        self.message_time = 0.0
+        self.chase_time = 0.0
+        self.pursued = False
+        # 맨 위 도로의 배달 화살표를 피해서 알림 자리를 한 판 동안 고정한다.
+        arrows = [(left + right) // 2 for left, _, right, top in deliveries.remaining
+                  if top + 40 >= PANEL_Y - 30]
+        step = PANEL_WIDTH + 10
+        # 가장 긴 문구 양쪽에 화살표 너비 절반과 4픽셀 여백을 확보한다.
+        chase_gap = self.half_width('POLICE CHASE') + 20
+        message_gap = self.half_width('YELLOW LIGHT +20') + 20
+        self.chase_x = WIDTH - step + PANEL_WIDTH // 2
+        self.message_x = self.chase_x - step
+        for arrow in sorted(arrows, reverse=True):
+            if abs(self.chase_x - arrow) < chase_gap:
+                self.chase_x = arrow - chase_gap
+            self.message_x = min(self.message_x, self.chase_x - step)
+            if abs(self.message_x - arrow) < message_gap:
+                self.message_x = arrow - message_gap
+
+    def update(self, rules, pursued, frame_time):
+        self.message_time = max(0.0, self.message_time - frame_time)
+        self.chase_time = max(0.0, self.chase_time - frame_time)
+        # 두 번째 경찰차가 합류해도 추격 시작 알림은 한 번만 띄운다.
+        if pursued and not self.pursued:
+            self.chase_time = 1.8
+        elif not pursued:
+            self.chase_time = 0.0
+        self.pursued = pursued
+
+        reason = rules.violation
+        if reason == 'wrong_way':
+            # 역주행 중에는 문구를 유지하되 직전에 뜬 신호 위반이나 충돌을 가리지 않는다.
+            if self.message_time == 0 or self.message == self.messages[reason]:
+                self.message = self.messages[reason]
+                self.message_time = 0.9
+        elif reason:
+            self.message = self.messages[reason]
+            if rules.signal_points:
+                self.message += f' +{rules.signal_points}'
+            self.message_time = 1.5
+
+    def draw(self):
+        if self.message_time > 0:
+            self.draw_notice(self.message_x, self.message, self.message_time)
+        if self.chase_time > 0:
+            self.draw_notice(self.chase_x, 'POLICE CHASE', self.chase_time, chase=True)
+
+    @staticmethod
+    def half_width(text):
+        return len(text) * 6 + 23
+
+    def draw_notice(self, x, text, remaining, chase=False):
+        opacity = min(1.0, remaining / 0.3)
+        y = PANEL_Y - 25 + round(4 * (1 - opacity))
+        half = self.half_width(text)
+        red, blue = (255, 76, 83, 255), (68, 175, 255, 255)
+        left, right = red, blue if chase else red
+        if chase and int(remaining * 6) % 2:
+            left, right = right, left
+        rectangle((x - half, y - 5, x + half - 1, y + 18), faded(BORDER, opacity))
+        rectangle((x - half, y - 3, x - half + 3, y + 16), faded(left, opacity))
+        rectangle((x + half - 4, y - 3, x + half - 1, y + 16), faded(right, opacity))
+        if chase:
+            label(text, x, y, faded(TEXT, opacity))
+        else:
+            label('!', x - half + 13, y, faded(red, opacity))
+            label(text, x + 6, y, faded(ALERT[2], opacity))
+
+
 def keycap(key, x, y, color):
     half = 7 + len(key) * 6
     rectangle((x - half, y - 5, x + half, y + 18), (*PANEL_EDGE[:3], color[3]))
