@@ -330,9 +330,13 @@ def play_round(city, best, first_round, audio):
         if result is None:
             elapsed_time = current_time - started_at
             previous_position = player.x, player.y
+            durability_before = player.durability
             game_world.update(frame_time)
             road_rules.update(player, previous_position, pedestrians, frame_time)
+            deliveries.apply_penalties(road_rules, player.durability < durability_before)
             if player.durability == 0:
+                deliveries.rewards.clear()
+                deliveries.fine_time = 0.0
                 result = False
             else:
                 for car in police:
@@ -344,7 +348,7 @@ def play_round(city, best, first_round, audio):
                 elif road_rules.violation in ('red_light', 'yellow_light', 'wrong_turn'):
                     audio.play('traffic_alert')
                 crime_feedback.update(road_rules, pursued, frame_time)
-                deliveries.update(player.bounds(), frame_time)
+                deliveries.update(player.bounds(), frame_time, elapsed_time)
                 if not deliveries.remaining:
                     result = True
 

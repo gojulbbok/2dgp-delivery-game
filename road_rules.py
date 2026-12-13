@@ -17,6 +17,7 @@ class RoadRules:
         self.pedestrian_contacts = set()
         self.pending_turn = None
         self.violation = None
+        self.signal_violation = False
         self.signal_points = 0
 
     def is_wrong_way(self, x, y, dx, dy):
@@ -89,6 +90,7 @@ class RoadRules:
         added = 0.0
         # 이번 프레임의 판정만 전달한다. 동시에 일어나면 보행자, 신호, 역주행 순이다.
         self.violation = None
+        self.signal_violation = False
         self.signal_points = 0
 
         wrong_way = self.is_wrong_way(x, y, dx, dy)
@@ -106,6 +108,8 @@ class RoadRules:
         if moved:
             bad_turn = self.wrong_turn_exit(x, y)
             if bad_turn or self.crossed_signal(previous, (x, y)):
+                # 범죄 수치가 이미 최대이거나 보행자 충돌이 겹쳐도 위반은 한 번 기록한다.
+                self.signal_violation = True
                 if bad_turn:
                     self.violation = 'wrong_turn'
                 # 상한 근처에서는 실제 표시 수치가 오른 만큼만 알린다.

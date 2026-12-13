@@ -172,7 +172,8 @@ def draw_damage_number(player):
 
 
 def draw_delivery_rewards(deliveries):
-    for x, y, elapsed in deliveries.rewards:
+    for reward in deliveries.rewards:
+        x, y, elapsed = reward.x, reward.y, reward.elapsed
         age = elapsed / deliveries.reward_duration
         alpha = round(255 * min(1, (1 - age) * 4))
         # 위쪽 도로에서는 HUD 아래, 나머지는 파란 화살표 위에 띄운다.
@@ -188,9 +189,20 @@ def draw_delivery_rewards(deliveries):
                 left, bottom = x - 49 + dx * 2, y + 19 + dy * 2
                 rectangle((left - margin, bottom - margin, left + 3 + margin, bottom + 3 + margin),
                           (*color[:3], alpha))
-        draw_outlined_text('DELIVERY!', x - 21, y + 21, MINT[2], alpha, scale=1)
-        amount = f'+$ {deliveries.payout:,}'
+        tags = []
+        if reward.fast:
+            tags.append('FAST')
+        if reward.safe:
+            tags.append('SAFE')
+        caption = '+'.join(tags) or 'DELIVERY!'
+        draw_outlined_text(caption, x - 21, y + 21, MINT[2], alpha, scale=1)
+        amount = format_cash(reward.amount, show_plus=True)
         draw_outlined_text(amount, x - (len(amount) * 12 - 3) // 2, y, GOLD[2], alpha)
+
+
+def format_cash(value, show_plus=False):
+    sign = '-' if value < 0 else '+' if show_plus and value > 0 else ''
+    return f'{sign}$ {abs(value):,}'
 
 
 def draw_game_hud(player, deliveries, road_rules, *, elapsed_time=0.0, opacity=1.0):
@@ -204,9 +216,16 @@ def draw_game_hud(player, deliveries, road_rules, *, elapsed_time=0.0, opacity=1
     draw_meter(delivery_x, done, total, GOLD, opacity, percent=True)
 
     draw_panel(cash_x, BANKNOTE, MINT, opacity)
-    label('CASH', cash_x + 69, PANEL_Y + 16, faded(MINT[2], opacity))
-    cash = f'$ {deliveries.displayed_cash:,}'
-    label(cash, cash_x + PANEL_WIDTH - 8 - len(cash) * 6, PANEL_Y + 16, faded(TEXT, opacity))
+    cash_y = PANEL_Y + 16
+    if deliveries.fine_time > 0:
+        cash_y = PANEL_Y + 25
+        fine = 'FINE ' + format_cash(-deliveries.last_fine)
+        label(fine, cash_x + 45 + len(fine) * 6, PANEL_Y + 6, faded(RED[2], opacity))
+    label('CASH', cash_x + 69, cash_y, faded(MINT[2], opacity))
+    balance = deliveries.displayed_cash
+    cash = format_cash(balance)
+    color = RED[2] if balance < 0 else TEXT
+    label(cash, cash_x + PANEL_WIDTH - 8 - len(cash) * 6, cash_y, faded(color, opacity))
 
     draw_stopwatch(elapsed_time, opacity)
 
@@ -344,7 +363,7 @@ def format_time(time_cs):
 def draw_game_result(deliveries, completed, time_cs, crashes, best, new_best):
     x, y = WIDTH // 2, HEIGHT // 2
     left, right = x - 256, x + 256
-    bottom, top = y - 180, y + 180
+    bottom, top = y - 260, y + 260
     title = 'ROUTE CLEAR' if completed else 'DELIVERY FAILED'
     accent = MINT if completed else PINK
 
@@ -364,25 +383,34 @@ def draw_game_result(deliveries, completed, time_cs, crashes, best, new_best):
         rectangle((px + 2, py - 4, px + 6, py), BORDER)
         rectangle((px, py, px + 4, py + 4), accent[2] if row < 4 else accent[1])
 
-    rectangle((left + 18, y - 21, right - 18, y + 63), BORDER)
-    rectangle((x, y - 8, x + 1, y + 50), PANEL_EDGE)
-    label('TIME', x - 119, y + 35, TEXT)
-    label(format_time(time_cs), x - 119, y - 7, TEXT, 4)
+    rectangle((left + 18, top - 194, right - 18, top - 114), BORDER)
+    rectangle((x, top - 182, x + 1, top - 126), PANEL_EDGE)
+    label('TIME', x - 119, top - 140, TEXT)
+    label(format_time(time_cs), x - 119, top - 181, TEXT, 4)
     record_label = 'NEW BEST' if new_best else 'BEST'
     if not best.saved:
         record_label = 'BEST / NOT SAVED'
-    label(record_label, x + 119, y + 35, GOLD[2])
-    label(format_time(best.value), x + 119, y - 7, GOLD[2], 4)
+    label(record_label, x + 119, top - 140, GOLD[2])
+    label(format_time(best.value), x + 119, top - 181, GOLD[2], 4)
 
-    stats = (('DELIVERIES', f'{deliveries.completed}/{deliveries.total}', GOLD[2]),
-             ('CASH', f'$ {deliveries.earned:,}', MINT[2]),
-             ('CRASHES', str(crashes), PINK[2]))
-    for i, (name, value, color) in enumerate(stats):
-        cx = x + (i - 1) * 158
-        label(name, cx, y - 58, color)
-        label(value, cx, y - 94, TEXT, 3)
+    label(f'DELIVERIES {deliveries.completed}/{deliveries.total}', x - 119, top - 222, GOLD[2])
+    label(f'TOTAL HITS {crashes}', x + 119, top - 222, PINK[2])
+    rectangle((left + 18, top - 236, right - 18, top - 235), PANEL_EDGE)
 
-    rectangle((left + 18, y - 114, right - 18, y - 113), PANEL_EDGE)
+    muted = (156, 173, 190, 255)
+    for i, (name, count, rate) in enumerate(deliveries.breakdown):
+        row_y = top - 263 - i * 27
+        color = MINT[2] if rate > 0 else RED[2]
+        amount = format_cash(count * rate, show_plus=True)
+        label(name, left + 32 + len(name) * 6, row_y, TEXT if count else muted)
+        label(f'{count:>2} X {format_cash(abs(rate)):<7}', x, row_y, muted)
+        label(amount, right - 32 - len(amount) * 6, row_y, color if count else muted)
+
+    rectangle((left + 18, bottom + 58, right - 18, bottom + 109), BORDER)
+    cash = format_cash(deliveries.earned)
+    label('NET PAY', left + 95, bottom + 73, TEXT, 3)
+    label(cash, right - 32 - len(cash) * 9, bottom + 73,
+          MINT[2] if deliveries.earned >= 0 else RED[2], 3)
     keycap('R', x - 135, bottom + 24, MINT[2])
     label('RESTART', x - 65, bottom + 25, TEXT)
     keycap('ESC', x + 55, bottom + 24, TEXT)

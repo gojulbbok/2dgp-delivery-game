@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from math import sin, tau
 from random import choice, sample
 
@@ -7,8 +8,24 @@ from city import ASSETS, BUILDING_FRONT_OFFSET, STREET_HEIGHT, WIDTH, overlaps
 from markers import YELLOW_ARROW, draw_arrow
 
 
+@dataclass
+class Reward:
+    x: int
+    y: int
+    amount: int
+    fast: bool
+    safe: bool
+    elapsed: float = 0.0
+
+
 class Deliveries:
     payout = 1000
+    fast_limit = 5
+    fast_bonus = 300
+    safe_bonus = 200
+    crash_fine = 150
+    signal_fine = 100
+    pedestrian_fine = 500
     reward_duration = 1.0
     cash_duration = 0.45
 
@@ -16,6 +33,12 @@ class Deliveries:
         self.total = count
         self.marker_time = 0.0
         self.rewards = []
+        self.last_delivery_time = 0.0
+        self.accident_free = True
+        self.fast_count = self.safe_count = 0
+        self.crashes = self.signal_count = self.pedestrian_hits = 0
+        self.last_fine = 0
+        self.fine_time = 0.0
         self.success_sound = None
         if pico.audio_on:
             try:
@@ -56,24 +79,56 @@ class Deliveries:
         return self.total - len(self.remaining)
 
     @property
+    def breakdown(self):
+        # HUD와 정산창이 같은 건수와 단가로 계산한다.
+        return (
+            ('BASE PAY', self.completed, self.payout),
+            (f'FAST {self.fast_limit}S', self.fast_count, self.fast_bonus),
+            ('NO CRASH', self.safe_count, self.safe_bonus),
+            ('ROAD HIT', self.crashes, -self.crash_fine),
+            ('SIGNAL', self.signal_count, -self.signal_fine),
+            ('PEDESTRIAN', self.pedestrian_hits, -self.pedestrian_fine),
+        )
+
+    @property
     def earned(self):
-        return self.completed * self.payout
+        return sum(count * rate for _, count, rate in self.breakdown)
+
+    def apply_penalties(self, rules, damaged):
+        fine = 0
+        if rules.signal_violation:
+            self.signal_count += 1
+            fine += self.signal_fine
+        # 내구도가 실제로 줄어든 충돌만 한 번 계산한다.
+        if damaged:
+            self.accident_free = False
+            if rules.violation == 'pedestrian_hit':
+                self.pedestrian_hits += 1
+                fine += self.pedestrian_fine
+            else:
+                self.crashes += 1
+                fine += self.crash_fine
+        if fine:
+            self.last_fine = fine
+            self.fine_time = 1.2
 
     @property
     def displayed_cash(self):
         # 실제 보상은 즉시 지급하고 HUD에서만 각 보상을 서서히 더한다.
         cash = self.earned
-        for _, _, elapsed in self.rewards:
-            remaining = max(0.0, 1 - elapsed / self.cash_duration)
-            cash -= round(self.payout * remaining ** 2)
+        for reward in self.rewards:
+            remaining = max(0.0, 1 - reward.elapsed / self.cash_duration)
+            cash -= round(reward.amount * remaining ** 2)
         return cash
 
     def advance_rewards(self, frame_time):
+        self.fine_time = max(0, self.fine_time - frame_time)
+        for reward in self.rewards:
+            reward.elapsed += frame_time
         # 시간 누적 오차 때문에 투명한 문구가 한 프레임 더 남지 않게 한다.
-        self.rewards = [(x, y, elapsed + frame_time) for x, y, elapsed in self.rewards
-                        if round(elapsed + frame_time, 9) < self.reward_duration]
+        self.rewards = [r for r in self.rewards if round(r.elapsed, 9) < self.reward_duration]
 
-    def update(self, rider_bounds, frame_time):
+    def update(self, rider_bounds, frame_time, elapsed_time):
         self.advance_rewards(frame_time)
         self.marker_time = (self.marker_time + frame_time) % 1.4
         for box in self.remaining[:]:
@@ -82,10 +137,22 @@ class Deliveries:
                 left, bottom, right, top = box
                 x, y = (left + right) // 2, (bottom + top) // 2
                 # 같은 거리의 이웃한 두 곳을 연달아 지나면 새 문구를 옆으로 띄운다.
-                for prev_x, prev_y, _ in self.rewards:
-                    if y == prev_y and abs(x - prev_x) < 108:
-                        x = prev_x + (108 if x > prev_x else -108)
-                self.rewards.append((x, y, 0.0))
+                for prev in self.rewards:
+                    if y == prev.y and abs(x - prev.x) < 108:
+                        x = prev.x + (108 if x > prev.x else -108)
+                # 인트로를 제외한 스톱워치로 구간 시간을 잰다.
+                fast = round(elapsed_time - self.last_delivery_time, 9) <= self.fast_limit
+                safe = self.accident_free
+                amount = self.payout
+                if fast:
+                    self.fast_count += 1
+                    amount += self.fast_bonus
+                if safe:
+                    self.safe_count += 1
+                    amount += self.safe_bonus
+                self.rewards.append(Reward(x, y, amount, fast, safe))
+                self.last_delivery_time = elapsed_time
+                self.accident_free = True
                 if self.success_sound:
                     self.success_sound.play()
 
