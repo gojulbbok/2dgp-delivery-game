@@ -32,7 +32,7 @@ class Deliveries:
     reward_duration = 1.0
     cash_duration = 0.45
 
-    def __init__(self, city, buildings, rider_size, count=DELIVERY_COUNT, *, start_bounds=None):
+    def __init__(self, city, buildings, rider_size, count=DELIVERY_COUNT, *, start_bounds=None, audio=None):
         self.total = count
         self.marker_time = 0.0
         self.rewards = []
@@ -42,8 +42,9 @@ class Deliveries:
         self.crashes = self.signal_count = self.pedestrian_hits = 0
         self.last_fine = 0
         self.fine_time = 0.0
+        self.audio = audio
         self.success_sound = None
-        if pico.audio_on:
+        if self.audio is None and pico.audio_on:
             try:
                 self.success_sound = pico.load_wav(str(ASSETS / 'delivery_success.wav'))
                 self.success_sound.set_volume(68)
@@ -156,7 +157,9 @@ class Deliveries:
                 self.rewards.append(Reward(x, y, amount, fast, safe))
                 self.last_delivery_time = elapsed_time
                 self.accident_free = True
-                if self.success_sound:
+                if self.audio is not None:
+                    self.audio.play('delivery_success')
+                elif self.success_sound:
                     self.success_sound.play()
 
     @property

@@ -36,6 +36,7 @@ def overlaps(a, b):
 
 
 class City:
+    cached_images = {}
     # 직진과 보호 회전 사이에 교차로를 비우는 시간을 둔다.
     signal_phases = (
         ('green', 'red', None, 6.0), ('yellow', 'red', None, 1.0),
@@ -70,8 +71,11 @@ class City:
         self.opening_signal = None
         self.opening_rider = None
         self.opening_stop_x = None
-        self.tree = load_image(str(ASSETS / 'street_tree_v1.png'))
-        SDL_SetTextureBlendMode(self.tree.texture, SDL_BLENDMODE_BLEND)
+        if 'tree' not in City.cached_images:
+            tree = load_image(str(ASSETS / 'street_tree_v1.png'))
+            SDL_SetTextureBlendMode(tree.texture, SDL_BLENDMODE_BLEND)
+            City.cached_images['tree'] = tree
+        self.tree = City.cached_images['tree']
         self.obstacles = []
         self.obstacle_draw_boxes = []
         self.work_zones = []
@@ -111,11 +115,19 @@ class City:
                     else:
                         self.work_zones.append(box)
         self.furniture = {block: self.place_furniture(block) for block in self.blocks}
-        self.parked_truck_image = load_image(str(ASSETS / 'parked_delivery_truck_v1.png'))
+        if 'parked_truck' not in City.cached_images:
+            City.cached_images['parked_truck'] = load_image(str(ASSETS / 'parked_delivery_truck_v1.png'))
+        if 'work_zone' not in City.cached_images:
+            City.cached_images['work_zone'] = load_image(str(ASSETS / 'road_maintenance_v1.png'))
+        self.parked_truck_image = City.cached_images['parked_truck']
         self.parked_truck_clip = (286, 65, 1219, 695)
-        self.work_zone_image = load_image(str(ASSETS / 'road_maintenance_v1.png'))
+        self.work_zone_image = City.cached_images['work_zone']
         self.work_zone_clip = (93, 110, 1749, 571)
-        self.ground = self.make_ground()
+        if 'ground' not in City.cached_images:
+            ground = self.make_ground()
+            if ground is not None:
+                City.cached_images['ground'] = ground
+        self.ground = City.cached_images.get('ground')
 
     def place_furniture(self, block):
         left, bottom, right, _ = block
@@ -220,6 +232,14 @@ class City:
             weight = 1 - min(1.0, max(0.0, distance / 22))
             shift = max(shift, needed * weight)
         return lane + direction * shift
+
+    def refresh_ground(self):
+        ground = self.make_ground()
+        if ground is not None:
+            City.cached_images['ground'] = ground
+        else:
+            City.cached_images.pop('ground', None)
+        self.ground = ground
 
     def make_ground(self):
         # 도로와 보도는 한 번만 그려 둔다. 렌더 타깃을 지원하지 않으면 직접 그린다.

@@ -1,8 +1,11 @@
 from functools import partial
+import gc
 
 from pico2d import (open_canvas, close_canvas, clear_canvas, update_canvas,
                     get_events, get_time, delay)
-from sdl2 import (SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE, SDLK_r, SDLK_SPACE,
+from sdl2 import (KMOD_ALT, SDL_QUIT, SDL_KEYDOWN, SDL_KEYUP, SDLK_ESCAPE,
+                  SDLK_F11, SDLK_RETURN, SDLK_r, SDLK_SPACE,
+                  SDL_GetModState, SDL_GetWindowFlags,
                   SDL_SetRenderDrawBlendMode, SDL_BLENDMODE_BLEND,
                   SDL_SetWindowFullscreen, SDL_SetWindowTitle, SDL_WINDOW_FULLSCREEN_DESKTOP,
                   SDL_RenderSetLogicalSize, SDL_GetError, SDL_CreateTexture,
@@ -65,6 +68,32 @@ def draw_play_scene(pedestrians, player, deliveries, shake_frame):
     shake_frame.draw(WIDTH // 2 + dx, HEIGHT // 2 + dy, WIDTH + 8, HEIGHT + 4)
 
 
+def toggle_fullscreen(city=None):
+    is_full = bool(SDL_GetWindowFlags(pico.window) & SDL_WINDOW_FULLSCREEN_DESKTOP)
+    flag = 0 if is_full else SDL_WINDOW_FULLSCREEN_DESKTOP
+    if SDL_SetWindowFullscreen(pico.window, flag) == 0:
+        SDL_RenderSetLogicalSize(pico.renderer, WIDTH, HEIGHT)
+        if city is not None:
+            city.refresh_ground()
+
+
+def handle_window_shortcut(event, city=None):
+    if event.type != SDL_KEYDOWN:
+        return False
+    if event.key == SDLK_F11 or (event.key == SDLK_RETURN and (SDL_GetModState() & KMOD_ALT)):
+        toggle_fullscreen(city)
+        return True
+    return False
+
+
+def release_caches():
+    City.cached_images.clear()
+    Building.images.clear()
+    Car.images.clear()
+    Pedestrian.images.clear()
+    Player.cached_images.clear()
+
+
 def show_title_screen(city, pedestrians, player):
     preview_objects = (city, *city.cars, *pedestrians)
     guide = None
@@ -88,6 +117,8 @@ def show_title_screen(city, pedestrians, player):
         for event in get_events():
             if event.type == SDL_QUIT or (event.type == SDL_KEYDOWN and event.key == SDLK_ESCAPE):
                 return False
+            if handle_window_shortcut(event, city):
+                continue
             if event.type == SDL_KEYDOWN:
                 if guide is None:
                     guide = RideGuide(DELIVERY_COUNT)
@@ -111,6 +142,10 @@ def play_opening_ride(ride, pedestrians, deliveries, road_rules, audio):
         for event in get_events():
             if event.type == SDL_QUIT or (event.type == SDL_KEYDOWN and event.key == SDLK_ESCAPE):
                 return False
+            if handle_window_shortcut(event, city):
+                continue
+            if event.type in (SDL_KEYDOWN, SDL_KEYUP):
+                player.handle_event(event)
 
         current_time = get_time()
         frame_time = min(current_time - previous_time, 0.05)
@@ -135,7 +170,9 @@ def play_opening_ride(ride, pedestrians, deliveries, road_rules, audio):
 
 def main():
     open_canvas(WIDTH, HEIGHT, sync=True)
-    SDL_SetWindowTitle(pico.window, TITLE.encode('ascii'))
+    pico.hide_lattice()
+    pico.print_fps = lambda: None
+    SDL_SetWindowTitle(pico.window, TITLE.encode('utf-8'))
     # 바탕화면 해상도는 유지하고 게임 좌표를 전체 화면에 맞춘다.
     if SDL_SetWindowFullscreen(pico.window, SDL_WINDOW_FULLSCREEN_DESKTOP) != 0:
         print('전체화면 전환 실패:', SDL_GetError().decode('utf-8', errors='replace'))
@@ -145,12 +182,16 @@ def main():
     SDL_SetRenderDrawBlendMode(pico.renderer, SDL_BLENDMODE_BLEND)
     best = BestTime()
     audio = GameAudio()
+    texture = SDL_CreateTexture(pico.renderer, SDL_PIXELFORMAT_RGBA8888,
+                                SDL_TEXTUREACCESS_TARGET, WIDTH, HEIGHT)
+    shake_frame = pico.Image(texture) if texture else None
+    city = None
     first_round = True
     try:
         while True:
             city = City()
             try:
-                restart = play_round(city, best, first_round, audio)
+                restart = play_round(city, best, first_round, audio, shake_frame)
             finally:
                 game_world.clear()
                 city.cars.clear()
@@ -158,11 +199,15 @@ def main():
                 break
             first_round = False
     finally:
+        shake_frame = None
+        city = None
+        release_caches()
         audio.close()
+        gc.collect()
         close_canvas()
 
 
-def play_round(city, best, first_round, audio):
+def play_round(city, best, first_round, audio, shake_frame=None):
     # 캔버스와 최고 기록을 유지하고, 판마다 새 월드와 캐릭터를 만든다.
     cars = city.cars
     pursuit_roads = PursuitRoads(city)
@@ -216,7 +261,7 @@ def play_round(city, best, first_round, audio):
         cars.append(Car(x, lead.direction, y, horizontal=lead.horizontal,
                         model=(index + 1) % POLICE, city=city))
 
-    player = Player(city.obstacles, city.blocks, cars)
+    player = Player(city.obstacles, city.blocks, cars, audio=audio)
     player.visible = False
     police = [car for car in cars if isinstance(car, PoliceCar)]
     game_world.add_object(city, 0)
@@ -311,15 +356,17 @@ def play_round(city, best, first_round, audio):
                            if building.kind == 'diner' and building.box[1] == departure_base
                            and building.block_area[0] == LONG_BLOCK_SPANS[-1][0])
     ride = OpeningRide(city, player, departure_diner)
-    deliveries = Deliveries(city, buildings, player.size, start_bounds=player.bounds(*ride.departure))
+    deliveries = Deliveries(city, buildings, player.size,
+                            start_bounds=player.bounds(*ride.departure), audio=audio)
     road_rules = RoadRules(city)
     crime_feedback = CrimeFeedback(deliveries)
     if not play_opening_ride(ride, pedestrians, deliveries, road_rules, audio):
         return False
 
-    texture = SDL_CreateTexture(pico.renderer, SDL_PIXELFORMAT_RGBA8888,
-                                SDL_TEXTUREACCESS_TARGET, WIDTH, HEIGHT)
-    shake_frame = pico.Image(texture) if texture else None
+    if shake_frame is None:
+        texture = SDL_CreateTexture(pico.renderer, SDL_PIXELFORMAT_RGBA8888,
+                                    SDL_TEXTUREACCESS_TARGET, WIDTH, HEIGHT)
+        shake_frame = pico.Image(texture) if texture else None
     result = None
     show_result = False
     new_best = False
@@ -330,6 +377,8 @@ def play_round(city, best, first_round, audio):
         for event in get_events():
             if event.type == SDL_QUIT or (event.type == SDL_KEYDOWN and event.key == SDLK_ESCAPE):
                 return False
+            if handle_window_shortcut(event, city):
+                continue
             if show_result and event.type == SDL_KEYDOWN and event.key == SDLK_r:
                 return True
             if result is None and event.type in (SDL_KEYDOWN, SDL_KEYUP):

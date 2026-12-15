@@ -15,6 +15,7 @@ class RoadRules:
         self.quiet_time = 0.0
         self.wrong_way_time = 0.0
         self.pedestrian_contacts = set()
+        self.passive_pedestrians = set()
         self.pending_turn = None
         self.violation = None
         self.signal_violation = False
@@ -119,13 +120,27 @@ class RoadRules:
 
         bounds = rider.bounds()
         contacts = {person for person in pedestrians if overlaps(bounds, person.bounds())}
-        struck = contacts - self.pedestrian_contacts
-        self.pedestrian_contacts = contacts
-        if moved and struck:
-            self.violation = 'pedestrian_hit'
-            self.signal_points = 0
-            added = self.max_crime
-            rider.take_hit()
+        self.pedestrian_contacts &= contacts
+        self.passive_pedestrians &= contacts
+        if not moved or rider.invulnerability_time > 0:
+            # 정차 중이거나 무적 중에 겹친 보행자는 이후 보행자 쪽으로 전진할 때만 충돌 처리한다.
+            self.passive_pedestrians |= contacts - self.pedestrian_contacts
+        else:
+            unpenalized = contacts - self.pedestrian_contacts
+            struck = [
+                person for person in unpenalized
+                if person not in self.passive_pedestrians
+                or (person.x == previous[0] and person.y == previous[1])
+                or (person.x - previous[0]) * dx + (person.y - previous[1]) * dy > 0
+            ]
+            if struck:
+                nearest = min(struck, key=lambda p: (p.x - x) ** 2 + (p.y - y) ** 2)
+                self.pedestrian_contacts.update(struck)
+                self.passive_pedestrians.difference_update(struck)
+                self.violation = 'pedestrian_hit'
+                self.signal_points = 0
+                added = self.max_crime
+                rider.take_hit(nearest.bounds())
 
         if added > 0:
             self.crime = min(self.max_crime, self.crime + added)

@@ -4,7 +4,9 @@ import pico2d.pico2d as pico
 from pico2d import Image, draw_line, draw_rectangle
 from sdl2 import (SDL_KEYDOWN, SDL_KEYUP, SDLK_UP, SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT,
                   SDL_BLENDMODE_BLEND, SDL_CreateTexture, SDL_DestroyTexture,
-                  SDL_PIXELFORMAT_RGBA32, SDL_SetTextureBlendMode,
+                  SDL_GetKeyboardState, SDL_PIXELFORMAT_RGBA32,
+                  SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,
+                  SDL_SCANCODE_UP, SDL_SetTextureBlendMode,
                   SDL_TEXTUREACCESS_STATIC, SDL_UpdateTexture)
 from city import ASSETS, WIDTH, HEIGHT, overlaps
 from markers import BLUE_ARROW, arrow_height, draw_arrow
@@ -67,6 +69,7 @@ def load_rider_image(filename, clips, gear_regions):
 
 
 class Player:
+    cached_images = {}
     visual_scale = 0.99
     max_durability = 5
     collision_duration = 0.5
@@ -92,7 +95,7 @@ class Player:
         },
     }
 
-    def __init__(self, obstacles, blocks, cars=None):
+    def __init__(self, obstacles, blocks, cars=None, audio=None):
         self.x, self.y = 140, 115
         self.size = 20
         self.speed = 200
@@ -101,26 +104,31 @@ class Player:
         self.obstacles = obstacles
         self.blocks = blocks
         self.cars = cars if cars is not None else []
+        self.audio = audio
         self.durability = self.max_durability
         self.collision_time = 0
         self.invulnerability_time = 0.0
         self.impact_point = (0, 0)
         self.crash_sound = None
-        if pico.audio_on:
+        if self.audio is None and pico.audio_on:
             try:
                 self.crash_sound = pico.load_wav(str(ASSETS / 'rider_crash.wav'))
                 self.crash_sound.set_volume(70)
             except OSError:
                 print('충돌음을 불러오지 못해 음소거로 진행합니다.')
-        # 각 프레임 왼쪽 위 기준으로 헬멧과 배달통이 움직이는 범위.
-        self.images = {
-            'side': load_rider_image('scooter_rider_animation_v1.png', self.animation_clips,
-                                     ((88, 0, 178, 76), (0, 62, 91, 151))),
-            'front': load_rider_image('scooter_rider_front_v1.png', self.vertical_clips['front'],
-                                      ((27, 0, 145, 106),)),
-            'rear': load_rider_image('scooter_rider_rear_v1.png', self.vertical_clips['rear'],
-                                     ((38, 0, 108, 60), (32, 86, 115, 161))),
-        }
+        if not Player.cached_images:
+            # 각 프레임 왼쪽 위 기준으로 헬멧과 배달통이 움직이는 범위.
+            Player.cached_images = {
+                'side': load_rider_image('scooter_rider_animation_v1.png', self.animation_clips,
+                                         ((88, 0, 178, 76), (0, 62, 91, 151))),
+                'front': load_rider_image('scooter_rider_front_v1.png', self.vertical_clips['front'],
+                                          ((27, 0, 145, 106),)),
+                'rear': load_rider_image('scooter_rider_rear_v1.png', self.vertical_clips['rear'],
+                                         ((38, 0, 108, 60), (32, 86, 115, 161))),
+            }
+        self.images = Player.cached_images
+        for image in self.images.values():
+            image.opacify(1.0)
         self.view = 'side'
         self.animation = 'idle'
         self.animation_elapsed = 0.0
@@ -154,9 +162,10 @@ class Player:
         self.durability = max(0, self.durability - 1)
         self.collision_time = self.collision_duration
         self.invulnerability_time = self.invulnerability_duration
-        self.keys.clear()
         self.animate('impact', 0.0)
-        if self.crash_sound:
+        if self.audio is not None:
+            self.audio.play('rider_crash')
+        elif self.crash_sound:
             self.crash_sound.play()
         # 정차 중 뒤에서 부딪혀도 실제로 닿은 쪽에 불꽃이 튄다.
         if other_bounds is not None:
@@ -186,22 +195,38 @@ class Player:
         else:
             self.view = 'rear' if dy > 0 else 'front'
 
+    def read_direction(self):
+        if hasattr(pico, 'window'):
+            state = SDL_GetKeyboardState(None)
+            dx = int(bool(state[SDL_SCANCODE_RIGHT])) - int(bool(state[SDL_SCANCODE_LEFT]))
+            dy = int(bool(state[SDL_SCANCODE_UP])) - int(bool(state[SDL_SCANCODE_DOWN]))
+            return dx, dy
+        dx = int(SDLK_RIGHT in self.keys) - int(SDLK_LEFT in self.keys)
+        dy = int(SDLK_UP in self.keys) - int(SDLK_DOWN in self.keys)
+        return dx, dy
+
     def update(self, frame_time):
         self.invulnerability_time = max(0.0, self.invulnerability_time - frame_time)
         if self.collision_time > 0:
             self.advance_impact(frame_time)
             return
-        dx = int(SDLK_RIGHT in self.keys) - int(SDLK_LEFT in self.keys)
-        dy = int(SDLK_UP in self.keys) - int(SDLK_DOWN in self.keys)
+        dx, dy = self.read_direction()
         if dx and dy:
             dx *= 0.7071
             dy *= 0.7071
         self.face_motion(dx, dy)
         half = self.size / 2
-        x = max(half, min(WIDTH - half, self.x + dx * self.speed * frame_time))
-        y = max(half, min(HEIGHT - half, self.y + dy * self.speed * frame_time))
+        raw_x = max(half, min(WIDTH - half, self.x + dx * self.speed * frame_time))
+        raw_y = max(half, min(HEIGHT - half, self.y + dy * self.speed * frame_time))
+
+        # 블록의 경계에서는 안으로 들어가지 않고 벽을 따라 움직일 수 있다.
+        # 무적 중에도 고정 장애물은 막지만 추가 충돌 경직은 주지 않는다.
+        barriers = (*self.blocks, *self.obstacles) if self.invulnerability_time > 0 else self.blocks
+        next_x = self.x if any(overlaps(self.bounds(raw_x, self.y), block) for block in barriers) else raw_x
+        next_y = self.y if any(overlaps(self.bounds(next_x, raw_y), block) for block in barriers) else raw_y
+
         if self.invulnerability_time == 0:
-            candidate = self.bounds(x, y)
+            candidate = self.bounds(next_x, next_y)
             for obstacle in self.obstacles:
                 if overlaps(candidate, obstacle):
                     self.take_hit(obstacle)
@@ -212,14 +237,8 @@ class Player:
                     self.take_hit(box)
                     return
 
-        # 블록의 경계에서는 안으로 들어가지 않고 벽을 따라 움직일 수 있다.
         previous = self.x, self.y
-        # 무적 중에도 고정 장애물은 막지만 추가 충돌 경직은 주지 않는다.
-        barriers = [*self.blocks, *self.obstacles] if self.invulnerability_time > 0 else self.blocks
-        if not any(overlaps(self.bounds(x, self.y), block) for block in barriers):
-            self.x = x
-        if not any(overlaps(self.bounds(self.x, y), block) for block in barriers):
-            self.y = y
+        self.x, self.y = next_x, next_y
         self.animate('drive' if previous != (self.x, self.y) else 'idle', frame_time)
 
     def draw(self):

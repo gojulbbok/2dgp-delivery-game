@@ -2,52 +2,117 @@ import os
 from pathlib import Path
 
 import pico2d.pico2d as pico
-from sdl2 import SDL_Color, SDL_CreateTextureFromSurface, SDL_FreeSurface
+from sdl2 import (SDL_BLENDMODE_BLEND, SDL_Color, SDL_CreateRGBSurfaceWithFormat,
+                  SDL_CreateTextureFromSurface, SDL_FreeSurface,
+                  SDL_PIXELFORMAT_RGBA32, SDL_SetTextureBlendMode)
 from sdl2.sdlttf import TTF_CloseFont, TTF_RenderUTF8_Blended
 
-from city import WIDTH, HEIGHT, rectangle
+from city import ASSETS, WIDTH, HEIGHT, rectangle
 from delivery import Deliveries
 from hud import BORDER, PANEL, PANEL_EDGE, TEXT, GOLD, MINT, RED, format_cash, keycap, label
 from markers import BLUE_ARROW, YELLOW_ARROW, draw_arrow
 
 
-def guide_text(text, size, color):
-    # 움직이는 도시 위에 같은 안내문을 그리므로 글자 이미지는 한 번만 만든다.
-    fonts = Path(os.getenv('WINDIR', 'C:/Windows')) / 'Fonts'
-    path = fonts / 'malgunbd.ttf'
-    if not path.exists():
-        path = fonts / 'gulim.ttc'
-    font = pico.load_font(str(path), size)
+def find_guide_font():
+    win_fonts = Path(os.getenv('WINDIR', 'C:/Windows')) / 'Fonts'
+    pico_data = Path(os.getenv('PICO2D_DATA_PATH', ''))
+    candidates = (
+        ASSETS / 'malgunbd.ttf',
+        ASSETS / 'font.ttf',
+        win_fonts / 'malgunbd.ttf',
+        win_fonts / 'malgun.ttf',
+        win_fonts / 'gulim.ttc',
+        win_fonts / 'batang.ttc',
+        Path('/System/Library/Fonts/AppleSDGothicNeo.ttc'),
+        Path('/System/Library/Fonts/Supplemental/AppleGothic.ttf'),
+        Path('/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc'),
+        Path('/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf'),
+        Path('/usr/share/fonts/truetype/nanum/NanumGothic.ttf'),
+        pico_data / 'ConsolaMalgun.ttf',
+        pico_data / 'ConsolaMalgun.TTF',
+    )
+    return next((path for path in candidates if path.is_file()), None)
+
+
+def empty_text_image():
+    surface = SDL_CreateRGBSurfaceWithFormat(0, 1, 1, 32, SDL_PIXELFORMAT_RGBA32)
+    if not surface:
+        raise RuntimeError('Could not create fallback text surface')
     try:
-        surface = TTF_RenderUTF8_Blended(font.font, text.encode('utf-8'), SDL_Color(*color))
+        texture = SDL_CreateTextureFromSurface(pico.renderer, surface)
+        if not texture:
+            raise RuntimeError('Could not create fallback text texture')
+        SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND)
+        return pico.Image(texture)
+    finally:
+        SDL_FreeSurface(surface)
+
+
+class TextRenderer:
+    def __init__(self):
+        self.path = find_guide_font()
+        self.fonts = {}
+
+    def render(self, text, size, color):
+        # 움직이는 도시 위에 같은 안내문을 그리므로 크기별 폰트를 재사용해 글자 이미지를 한 번만 만든다.
+        if self.path is None:
+            return empty_text_image()
+        if size not in self.fonts:
+            try:
+                self.fonts[size] = pico.load_font(str(self.path), size)
+            except OSError:
+                self.path = None
+                return empty_text_image()
+        surface = TTF_RenderUTF8_Blended(self.fonts[size].font, text.encode('utf-8'), SDL_Color(*color))
+        if not surface:
+            return empty_text_image()
         try:
-            return pico.Image(SDL_CreateTextureFromSurface(pico.renderer, surface))
+            texture = SDL_CreateTextureFromSurface(pico.renderer, surface)
+            if not texture:
+                return empty_text_image()
+            return pico.Image(texture)
         finally:
             SDL_FreeSurface(surface)
+
+    def close(self):
+        for font in self.fonts.values():
+            TTF_CloseFont(font.font)
+        self.fonts.clear()
+
+
+def guide_text(text, size, color):
+    renderer = TextRenderer()
+    try:
+        return renderer.render(text, size, color)
     finally:
-        TTF_CloseFont(font.font)
+        renderer.close()
 
 
 class RideGuide:
     def __init__(self, total):
-        self.heading = guide_text('배달 안내', 30, TEXT)
-        self.rider = guide_text('파란 화살표  ·  내 오토바이', 23, BLUE_ARROW[0])
-        self.steer = guide_text('방향키로 오토바이를 운전하세요.', 20, TEXT)
-        self.stops = guide_text(f'노란 화살표  ·  배달지 {total}곳', 23, GOLD[2])
-        self.deliver = guide_text('노란 칸을 지나면 배달 완료! 순서는 자유예요.', 20, TEXT)
-        self.pay = guide_text('배달료와 보너스', 20, MINT[2])
-        self.fines = guide_text('페널티', 20, RED[2])
-        self.pay_rows = (
-            (guide_text('기본 배달료', 18, TEXT), Deliveries.payout),
-            (guide_text(f'구간별 {Deliveries.fast_limit}초 이내', 18, TEXT), Deliveries.fast_bonus),
-            (guide_text('구간별 무사고', 18, TEXT), Deliveries.safe_bonus),
-        )
-        self.fine_rows = (
-            (guide_text('신호 위반', 18, TEXT), -Deliveries.signal_fine),
-            (guide_text('차량·장애물 충돌', 18, TEXT), -Deliveries.crash_fine),
-            (guide_text('보행자 충돌', 18, TEXT), -Deliveries.pedestrian_fine),
-        )
-        self.start = guide_text('출발', 21, TEXT)
+        renderer = TextRenderer()
+        try:
+            make_text = renderer.render
+            self.heading = make_text('배달 안내', 30, TEXT)
+            self.rider = make_text('파란 화살표  ·  내 오토바이', 23, BLUE_ARROW[0])
+            self.steer = make_text('방향키로 오토바이를 운전하세요.', 20, TEXT)
+            self.stops = make_text(f'노란 화살표  ·  배달지 {total}곳', 23, GOLD[2])
+            self.deliver = make_text('노란 칸을 지나면 배달 완료! 순서는 자유예요.', 20, TEXT)
+            self.pay = make_text('배달료와 보너스', 20, MINT[2])
+            self.fines = make_text('페널티', 20, RED[2])
+            self.pay_rows = (
+                (make_text('기본 배달료', 18, TEXT), Deliveries.payout),
+                (make_text(f'구간별 {Deliveries.fast_limit}초 이내', 18, TEXT), Deliveries.fast_bonus),
+                (make_text('구간별 무사고', 18, TEXT), Deliveries.safe_bonus),
+            )
+            self.fine_rows = (
+                (make_text('신호 위반', 18, TEXT), -Deliveries.signal_fine),
+                (make_text('차량·장애물 충돌', 18, TEXT), -Deliveries.crash_fine),
+                (make_text('보행자 충돌', 18, TEXT), -Deliveries.pedestrian_fine),
+            )
+            self.start = make_text('출발', 21, TEXT)
+        finally:
+            renderer.close()
 
     @staticmethod
     def draw_rates(left, top, heading, rows, color):

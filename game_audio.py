@@ -15,6 +15,8 @@ class GameAudio:
         'police_alert': 50,
         'route_clear': 64,
         'route_failed': 58,
+        'rider_crash': 70,
+        'delivery_success': 68,
     }
 
     def __init__(self):
